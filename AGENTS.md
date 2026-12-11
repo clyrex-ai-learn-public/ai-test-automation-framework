@@ -1,0 +1,27 @@
+# Recording-to-test conversion standards
+
+When converting a feature recording into Playwright Test files:
+
+- Keep every flow self-contained under `features/<feature-name>/`. Preserve its `recording.ts`, `feature.json`, `spec.spec.ts`, `actions.ts`, `data/`, and `artifacts/` in that folder.
+- Generate a standalone Playwright Test spec in `spec.spec.ts` and reusable, typed Playwright actions in `actions.ts`. Use `@playwright/test`; do not add a second test framework or a sample flow.
+- Move every value entered or selected during recording into `data/base.json`. Reference those values from the actions; do not leave recorded values embedded in the generated actions. Preserve values exactly, including strings that look numeric.
+- Load test data with `loadFeatureData(import.meta.url)` from `../../src/data.ts`. Use the base data plus the selected environment's partial overrides; do not hard-code environment-specific values in a spec or action.
+- Use relative navigation with Playwright's configured `baseURL` (default `http://localhost:3000`). Prefer role, label, placeholder, and test-id locators; retain recorded selectors only when a user-facing locator is not reliable.
+- Assert meaningful user-visible outcomes with `expect`. Avoid fixed sleeps, brittle CSS/XPath selectors, unnecessary fixtures, and unrelated setup.
+- Keep each environment data file beside `base.json` in the flow's `data/` directory (for example `data/staging.json`) and include only values changed for that environment.
+- Do not overwrite an existing base data file during regeneration; preserve user edits. Do not create example flows or unrecorded test data.
+- Validate generated changes with `npm run build` and run the affected flow with `npm test -- <feature-name>`.
+- Use the framework's shared HTML reporter; do not add per-flow report-generation code or change existing test flows to enable reporting.
+- After every feature run, generate one standalone, visually structured `features/<feature-name>/report.html` with clear sections/cards and readable details. Include feature name, Passed/Failed execution status, test environment, execution date and time, duration, test/step details, and failure diagnostics when present.
+- Capture screenshots for each test attempt and embed relevant screenshots directly in the feature report. Make failed tests and failed steps visually distinct, show their diagnostics, and include their screenshots where available. Report missing or unsupported screenshot attachments rather than silently omitting them.
+- Always overwrite the same `report.html` for that feature with the latest run; do not create timestamped or additional report files. Preserve screenshots/traces and other existing artifacts in that feature's `artifacts/` folder.
+
+## AI agent output contract
+
+The configured local agent receives one JSON object on standard input containing `prompt`, `feature`, `recording`, and `recordedValues`. It must write only a JSON object to standard output with this shape:
+
+```json
+{"spec":"TypeScript Playwright Test source","actions":"TypeScript action source","baseData":{}}
+```
+
+`actions` must export `performRecordedActions(page, data)` with Playwright `Page` and `TestData` types imported from `../../src/data.ts` or `@playwright/test`. `spec` must call `loadFeatureData(import.meta.url)` and invoke those actions. Include every captured value from `recordedValues` in `baseData` without alteration. Do not include Markdown fences or other output around the JSON.

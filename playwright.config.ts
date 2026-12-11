@@ -1,0 +1,20 @@
+import 'dotenv/config';
+import { resolve } from 'node:path';
+import { defineConfig } from '@playwright/test';
+
+const featureName = process.env.PW_FEATURE_NAME;
+
+export default defineConfig({
+  reporter: [['./src/feature-reporter.ts']],
+  testDir: './features',
+  testMatch: '**/*.spec.ts',
+  outputDir: featureName
+    ? resolve('features', featureName, 'artifacts', 'test-results')
+    : resolve('artifacts', 'test-results'),
+  use: {
+    baseURL: process.env.APP_BASE_URL ?? 'http://localhost:3000',
+    headless: process.env.PW_HEADLESS !== 'false',
+    trace: 'retain-on-failure',
+    screenshot: 'on',
+  },
+});
