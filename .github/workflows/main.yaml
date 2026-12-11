@@ -1,0 +1,92 @@
+trigger: none
+
+pr: none
+
+# Daily Schedule (12:00 PM IST = 06:30 AM UTC)
+schedules:
+- cron: "45 11 * * *"
+  displayName: "Daily Automation - 5:15 PM IST"
+  branches:
+    include:
+      - main
+  always: true
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  nodeVersion: '20.x'
+
+steps:
+
+# Checkout source
+- checkout: self
+  clean: true
+
+# Install Node.js
+- task: UseNode@1
+  inputs:
+    version: '20.x'
+
+# Verify versions
+- script: |
+    node --version
+    npm --version
+  displayName: 'Verify Node.js'
+
+# Install dependencies
+- script: |
+    npm ci
+  displayName: 'Install Dependencies'
+
+# Install Playwright browser
+- script: |
+    npx playwright install chromium
+  displayName: 'Install Playwright Browser'
+
+# Build
+- script: |
+    npm run build
+  displayName: 'Build Project'
+
+# Validate
+# - script: |
+#     npm run validate
+#   displayName: 'Validate Features'
+
+
+# Run automation pipeline
+- script: |
+    npm run pipeline
+  displayName: 'Run Automation Pipeline'
+
+# --------------------------------------------------
+# COMMENTED - ZIP report generation (currently not used)
+# Uncomment if you need ZIP artifacts again.
+# --------------------------------------------------
+
+- script: |
+    mkdir -p publish
+    cp -R reports publish/
+    cp -R features publish/
+  displayName: 'Prepare Reports Artifact'
+  condition: always()
+
+- script: |
+    cd publish
+    zip -r automation-report.zip .
+  displayName: 'Create Automation Report ZIP'
+  condition: always()
+
+
+# --------------------------------------------------
+# COMMENTED - Publish ZIP artifact
+# Uncomment if ZIP artifacts are needed again.
+# --------------------------------------------------
+
+- task: PublishPipelineArtifact@1
+  displayName: 'Publish Automation Report'
+  condition: always()
+  inputs:
+    targetPath: 'publish/automation-report.zip'
+    artifact: 'automation-report'
