@@ -1,92 +1,53 @@
-trigger: none
+name: Playwright Automation Framework Pipeline
 
-pr: none
+on:
+  workflow_dispatch:
 
-# Daily Schedule (12:00 PM IST = 06:30 AM UTC)
-schedules:
-- cron: "45 11 * * *"
-  displayName: "Daily Automation - 5:15 PM IST"
-  branches:
-    include:
-      - main
-  always: true
+jobs:
+  automation:
+    runs-on: ubuntu-latest
 
-pool:
-  vmImage: 'ubuntu-latest'
+    steps:
+      # Checkout source
+      - name: Checkout Source
+        uses: actions/checkout@v4
 
-variables:
-  nodeVersion: '20.x'
+      # Install Node.js
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20.x'
+          cache: npm
 
-steps:
+      # Verify versions
+      - name: Verify Node.js
+        run: |
+          node --version
+          npm --version
 
-# Checkout source
-- checkout: self
-  clean: true
+      # Install dependencies
+      - name: Install Dependencies
+        run: npm ci
 
-# Install Node.js
-- task: UseNode@1
-  inputs:
-    version: '20.x'
+      # Install Playwright browser
+      - name: Install Playwright Browser
+        run: npx playwright install --with-deps chromium
 
-# Verify versions
-- script: |
-    node --version
-    npm --version
-  displayName: 'Verify Node.js'
+      # Build
+      - name: Build Project
+        run: npm run build
 
-# Install dependencies
-- script: |
-    npm ci
-  displayName: 'Install Dependencies'
+      # Run automation pipeline
+      - name: Run Automation Pipeline
+        run: npm run pipeline
 
-# Install Playwright browser
-- script: |
-    npx playwright install chromium
-  displayName: 'Install Playwright Browser'
-
-# Build
-- script: |
-    npm run build
-  displayName: 'Build Project'
-
-# Validate
-# - script: |
-#     npm run validate
-#   displayName: 'Validate Features'
-
-
-# Run automation pipeline
-- script: |
-    npm run pipeline
-  displayName: 'Run Automation Pipeline'
-
-# --------------------------------------------------
-# COMMENTED - ZIP report generation (currently not used)
-# Uncomment if you need ZIP artifacts again.
-# --------------------------------------------------
-
-- script: |
-    mkdir -p publish
-    cp -R reports publish/
-    cp -R features publish/
-  displayName: 'Prepare Reports Artifact'
-  condition: always()
-
-- script: |
-    cd publish
-    zip -r automation-report.zip .
-  displayName: 'Create Automation Report ZIP'
-  condition: always()
-
-
-# --------------------------------------------------
-# COMMENTED - Publish ZIP artifact
-# Uncomment if ZIP artifacts are needed again.
-# --------------------------------------------------
-
-- task: PublishPipelineArtifact@1
-  displayName: 'Publish Automation Report'
-  condition: always()
-  inputs:
-    targetPath: 'publish/automation-report.zip'
-    artifact: 'automation-report'
+      # Upload reports
+      - name: Upload Automation Reports
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: automation-report
+          path: |
+            reports/
+            features/
+          if-no-files-found: warn
