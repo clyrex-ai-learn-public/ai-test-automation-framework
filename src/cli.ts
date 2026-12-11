@@ -18,8 +18,31 @@ type GeneratedFiles = { spec: string; actions: string; baseData: TestData };
 
 function usage(): never {
   throw new Error(
-    'Usage: npm run record -- <feature-name> | npm run generate -- <feature-name> | npm test [-- <feature-name>[/<spec-name>.spec.ts]]',
+    'Usage: npm run record -- <feature-name> | npm run generate -- <feature-name> | npm test [-- <feature-name>[/<spec-name>.spec.ts]] | npm run pipeline',
   );
+}
+
+type PipelineConfig = { environment: string; features: string[] };
+
+function parsePipelineConfig(value: unknown): PipelineConfig {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error('pipeline.json must contain a JSON object.');
+  }
+  const config = value as Record<string, unknown>;
+  if (typeof config.environment !== 'string' || !/^(?:base|[a-z0-9]+(?:-[a-z0-9]+)*)$/.test(config.environment)) {
+    throw new Error('pipeline.json environment must be "base" or a lowercase kebab-case environment name.');
+  }
+  if (!Array.isArray(config.features) || config.features.length === 0 || config.features.some((feature) => typeof feature !== 'string')) {
+    throw new Error('pipeline.json features must be a non-empty array of feature names.');
+  }
+  const features = config.features as string[];
+  if (features.some((feature) => !featurePattern.test(feature))) {
+    throw new Error('Every pipeline feature must use a lowercase kebab-case feature name.');
+  }
+  if (new Set(features).size !== features.length) {
+    throw new Error('pipeline.json must not list a feature more than once.');
+  }
+  return { environment: config.environment, features };
 }
 
 function validateFeatureName(name: string | undefined): string {
@@ -302,6 +325,56 @@ async function runTests(target?: string): Promise<void> {
   if (failed) process.exitCode = 1;
 }
 
+async function runPipeline(): Promise<void> {
+  let contents: string;
+  try {
+    contents = await readFile(resolve(root, 'pipeline.json'), 'utf8');
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      throw new Error('Missing pipeline.json in the project root.');
+    }
+    throw error;
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(contents);
+  } catch {
+    throw new Error('pipeline.json contains invalid JSON.');
+  }
+  const config = parsePipelineConfig(parsed);
+  const specPaths: string[] = [];
+  for (const feature of config.features) {
+    const featureDirectory = resolve(featuresDirectory, feature);
+    let files: string[];
+    try {
+      files = await readdir(featureDirectory);
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+        throw new Error(`Pipeline feature folder does not exist: features/${feature}`);
+      }
+      throw error;
+    }
+    const specs = files.filter((file) => file.endsWith('.spec.ts'));
+    if (specs.length === 0) {
+      throw new Error(`No Playwright specs found for pipeline feature '${feature}'. Generate a spec before running the pipeline.`);
+    }
+    specPaths.push(...specs.map((spec) => `features/${feature}/${spec}`));
+  }
+
+  console.log(`Running ${config.features.length} feature(s) in the '${config.environment}' environment...`);
+  const result = await runProcess(process.execPath, [playwrightCli, 'test', ...specPaths, '--config=playwright.config.ts'], {
+    env: {
+      ...process.env,
+      TEST_ENV: config.environment,
+      PW_FEATURE_NAME: '',
+      PW_PIPELINE_FEATURES: config.features.join(','),
+    },
+    stdio: 'inherit',
+  });
+  if (result.code !== 0) process.exitCode = result.code;
+}
+
 async function main(): Promise<void> {
   const [command, name, ...extra] = process.argv.slice(2);
   if (extra.length > 0) usage();
@@ -314,6 +387,10 @@ async function main(): Promise<void> {
       break;
     case 'test':
       await runTests(name);
+      break;
+    case 'pipeline':
+      if (name) usage();
+      await runPipeline();
       break;
     default:
       usage();

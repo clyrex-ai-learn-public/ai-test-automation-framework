@@ -12,9 +12,11 @@ When converting a feature recording into Playwright Test files:
 - Do not overwrite an existing base data file during regeneration; preserve user edits. Do not create example flows or unrecorded test data.
 - Validate generated changes with `npm run build` and run the affected flow with `npm test -- <feature-name>`.
 - Use the framework's shared HTML reporter; do not add per-flow report-generation code or change existing test flows to enable reporting.
-- After every feature run, generate one standalone, visually structured `features/<feature-name>/report.html` with clear sections/cards and readable details. Include feature name, Passed/Failed execution status, test environment, execution date and time, duration, test/step details, and failure diagnostics when present.
+- After every feature run, generate one standalone, visually structured `features/<feature-name>/artifacts/report.html` with clear sections/cards and readable details. Include feature name, Passed/Failed execution status, test environment, execution date and time, duration, test/step details, and failure diagnostics when present.
 - Capture screenshots for each test attempt and embed relevant screenshots directly in the feature report. Make failed tests and failed steps visually distinct, show their diagnostics, and include their screenshots where available. Report missing or unsupported screenshot attachments rather than silently omitting them.
-- Always overwrite the same `report.html` for that feature with the latest run; do not create timestamped or additional report files. Preserve screenshots/traces and other existing artifacts in that feature's `artifacts/` folder.
+- Always overwrite the same `artifacts/report.html` for that feature with the latest run; do not create timestamped or additional feature report files. Preserve screenshots/traces and other existing artifacts in that feature's `artifacts/` folder.
+- The root `pipeline.json` contains an `environment` and a list of feature folder names. `npm run pipeline` must execute every listed feature spec together using that environment, without modifying feature files or bypassing shared data loading and reporting.
+- A pipeline run must still generate each feature-level report in that feature's `artifacts/report.html`, containing only that feature's results. It must also replace the single consolidated `reports/pipeline-report.html` with a standalone report covering all configured features, overall status/summary, environment, date/time, duration, test and step results, failure diagnostics, and embedded screenshots. Distinguish failed features/tests/steps visually and show available failure screenshots; explicitly report missing or unsupported screenshot attachments.
 
 ## AI agent output contract
 

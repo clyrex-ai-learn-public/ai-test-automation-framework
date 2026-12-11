@@ -68,9 +68,29 @@ npm run test:unit
 npm test -- account-settings/spec.spec.ts
 npm test -- account-settings
 npm test
+npm run pipeline
 ```
 
-`npm run build` type-checks the framework and all recordings/generated TypeScript files. `npm run test:unit` checks the data overlay and HTML report helpers. Run one spec by its feature-relative path, all specs in one feature by its feature name, or every generated spec with `npm test`. Test output, traces, and screenshots are written under that feature's `artifacts/test-results/` folder. Each run also writes a self-contained HTML report to `features/<feature-name>/report.html`, embedding screenshots and replacing the previous report for that feature. Reports include execution status, environment, date/time, duration, test and step details, and any failure diagnostics. If there are no generated specs, the runner prints the recording command and exits without creating a sample flow.
+`npm run build` type-checks the framework and all recordings/generated TypeScript files. `npm run test:unit` checks data overlays and report rendering. Run one spec by its feature-relative path, all specs in one feature by its feature name, or every generated spec with `npm test`. Test output, traces, and screenshots are written under that feature's `artifacts/test-results/` folder. Each feature run also writes a self-contained HTML report to `features/<feature-name>/artifacts/report.html`, embedding screenshots and replacing the previous report for that feature. Reports include execution status, environment, date/time, duration, test and step details, and any failure diagnostics. If there are no generated specs, the runner prints the recording command and exits without creating a sample flow.
+
+### Run a configured pipeline
+
+Edit the root `pipeline.json` to list feature folder names and the environment whose data overlays should be used:
+
+```json
+{
+  "environment": "base",
+  "features": ["add-to-cart-flow"]
+}
+```
+
+Run all listed feature specs together in a single Playwright execution:
+
+```powershell
+npm run pipeline
+```
+
+The pipeline command validates each feature and its generated specs, applies the configured environment as `TEST_ENV`, and writes/replaces `reports/pipeline-report.html`. This consolidated report includes the overall result, environment, duration, each configured feature's test results, failure diagnostics, and screenshots. Each feature also retains its own report at `features/<feature-name>/artifacts/report.html`; that report contains only that feature's results. Both report paths are overwritten by the next corresponding run.
 
 Tests run headless by default. To show the browser on Windows PowerShell, set `PW_HEADLESS` to `false` for the test command:
 
