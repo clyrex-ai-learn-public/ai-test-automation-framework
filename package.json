@@ -10,8 +10,9 @@
     "record": "node src/cli.ts record",
     "generate": "node src/cli.ts generate",
     "build": "tsc --noEmit",
-    "test:unit": "node --test src/data.test.ts src/feature-reporter.test.ts",
-    "test": "node src/cli.ts test"
+    "test:unit": "node --test src/data.test.ts src/feature-reporter.test.ts src/pipeline-report.test.ts",
+    "test": "node src/cli.ts test",
+    "pipeline": "node src/cli.ts pipeline"
   },
   "devDependencies": {
     "@playwright/test": "^1.56.1",

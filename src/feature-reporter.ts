@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { relative, resolve, sep } from 'node:path';
 import type { FullConfig, FullResult, Reporter, Suite, TestCase, TestError, TestResult, TestStep } from '@playwright/test/reporter';
+import { renderPipelineReport } from './pipeline-report.ts';
 
 export type ReportStatus = 'Passed' | 'Failed' | 'Skipped';
 
@@ -210,7 +211,11 @@ export default class FeatureReporter implements Reporter {
 
   async onEnd(result: FullResult): Promise<{ status?: FullResult['status'] } | undefined> {
     const reportErrors: string[] = [];
-    for (const [featureName, featureTests] of this.testsByFeature) {
+    const pipelineFeatures = process.env.PW_PIPELINE_FEATURES?.split(',').filter(Boolean) ?? [];
+    const featureNames = new Set([...pipelineFeatures, ...this.testsByFeature.keys()]);
+    const featureReports: FeatureReport[] = [];
+    for (const featureName of featureNames) {
+      const featureTests = this.testsByFeature.get(featureName) ?? new Map<string, TestCase>();
       const tests = [...featureTests.values()];
       const testReports = await Promise.all(tests.map(async (test) => {
         const attempts = test.results;
@@ -230,10 +235,12 @@ export default class FeatureReporter implements Reporter {
           lastAttempt,
         };
       }));
-      const testStatus = testReports.some((test) => test.status === 'Failed') || this.runErrors.length > 0
+      const featureRunErrors = pipelineFeatures.length > 0
+        ? testReports.length === 0 ? [`No Playwright tests were discovered for '${featureName}'.`] : []
+        : this.runErrors;
+      const testStatus = testReports.some((test) => test.status === 'Failed') || featureRunErrors.length > 0
         ? 'Failed'
         : 'Passed';
-      const featureRunErrors = this.runErrors;
       const startedAt = result.startTime.toISOString();
       const report: FeatureReport = {
         featureName,
@@ -246,14 +253,38 @@ export default class FeatureReporter implements Reporter {
         tests: testReports.map(({ lastAttempt: _lastAttempt, ...test }) => test),
         runErrors: featureRunErrors,
       };
+      featureReports.push(report);
 
       try {
-        const reportPath = resolve(process.cwd(), 'features', featureName, 'report.html');
-        await mkdir(resolve(process.cwd(), 'features', featureName), { recursive: true });
+        const reportDirectory = resolve(process.cwd(), 'features', featureName, 'artifacts');
+        const reportPath = resolve(reportDirectory, 'report.html');
+        await mkdir(reportDirectory, { recursive: true });
         await writeFile(reportPath, renderFeatureReport(report), 'utf8');
         console.log(`Feature HTML report saved to ${reportPath}`);
       } catch (error) {
         reportErrors.push(`Could not write report for '${featureName}': ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+
+    if (pipelineFeatures.length > 0) {
+      try {
+        const reportPath = resolve(process.cwd(), 'reports', 'pipeline-report.html');
+        await mkdir(resolve(process.cwd(), 'reports'), { recursive: true });
+        await writeFile(reportPath, renderPipelineReport({
+          status: result.status === 'passed' && featureReports.every((report) => report.status === 'Passed') && reportErrors.length === 0
+            ? 'Passed'
+            : 'Failed',
+          environment: process.env.TEST_ENV || 'base',
+          baseURL: process.env.APP_BASE_URL ?? 'http://localhost:3000',
+          startedAt: result.startTime.toISOString(),
+          generatedAt: new Date().toISOString(),
+          durationMs: result.duration,
+          features: featureReports,
+          runErrors: [...this.runErrors, ...reportErrors],
+        }), 'utf8');
+        console.log(`Pipeline HTML report saved to ${reportPath}`);
+      } catch (error) {
+        reportErrors.push(`Could not write consolidated pipeline report: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
 
