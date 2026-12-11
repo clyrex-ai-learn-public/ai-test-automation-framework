@@ -1,4 +1,5 @@
-name: Playwright Automation Framework Pipeline
+
+name: Playwright Automation Pipeline
 
 on:
   workflow_dispatch:
@@ -8,12 +9,13 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+
       # Checkout source
       - name: Checkout Source
         uses: actions/checkout@v4
 
       # Install Node.js
-      - name: Setup Node.js
+      - name: Install Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '20.x'
@@ -31,7 +33,7 @@ jobs:
 
       # Install Playwright browser
       - name: Install Playwright Browser
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install chromium
 
       # Build
       - name: Build Project
@@ -41,13 +43,25 @@ jobs:
       - name: Run Automation Pipeline
         run: npm run pipeline
 
-      # Upload reports
-      - name: Upload Automation Reports
+      # Prepare reports artifact
+      - name: Prepare Reports Artifact
+        if: always()
+        run: |
+          mkdir -p publish
+          cp -R reports publish/ || true
+          cp -R features publish/ || true
+
+      # Create report ZIP
+      - name: Create Automation Report ZIP
+        if: always()
+        run: |
+          cd publish
+          zip -r automation-report.zip .
+
+      # Publish ZIP artifact
+      - name: Publish Automation Report
         uses: actions/upload-artifact@v4
         if: always()
         with:
           name: automation-report
-          path: |
-            reports/
-            features/
-          if-no-files-found: warn
+          path: publish/automation-report.zip
