@@ -67,11 +67,12 @@ npm run build
 npm run test:unit
 npm test -- account-settings/spec.spec.ts
 npm test -- account-settings
+npm run run:feature -- account-settings base
 npm test
 npm run pipeline
 ```
 
-`npm run build` type-checks the framework and all recordings/generated TypeScript files. `npm run test:unit` checks data overlays and report rendering. Run one spec by its feature-relative path, all specs in one feature by its feature name, or every generated spec with `npm test`. Test output, traces, and screenshots are written under that feature's `artifacts/test-results/` folder. Each feature run also writes a self-contained HTML report to `features/<feature-name>/artifacts/report.html`, embedding screenshots and replacing the previous report for that feature. Reports include execution status, environment, date/time, duration, test and step details, and any failure diagnostics. If there are no generated specs, the runner prints the recording command and exits without creating a sample flow.
+`npm run build` type-checks the framework and all recordings/generated TypeScript files. `npm run test:unit` checks data overlays and report rendering. Run one spec by its feature-relative path, all specs in one feature by its feature name, or every generated spec with `npm test`. To run all specs in one feature while explicitly selecting its environment, use `npm run run:feature -- <feature-name> <environment>` (for example, `npm run run:feature -- checkout-flow base`). The command validates the feature and environment, sets `TEST_ENV` for that run, and leaves other feature runs unaffected. Test output, traces, and screenshots are written under that feature's `artifacts/test-results/` folder. Each feature run also writes a self-contained HTML report to `features/<feature-name>/artifacts/report.html`, embedding screenshots and replacing the previous report for that feature. Reports include execution status, environment, date/time, duration, test and step details, and any failure diagnostics. If there are no generated specs, the runner prints the recording command and exits without creating a sample flow.
 
 ### Run a configured pipeline
 
@@ -80,17 +81,17 @@ Edit the root `pipeline.json` to list feature folder names and the environment w
 ```json
 {
   "environment": "base",
-  "features": ["add-to-cart-flow"]
+  "features": ["add-to-cart-flow", "checkout-flow"]
 }
 ```
 
-Run all listed feature specs together in a single Playwright execution:
+Run all listed feature specs serially in the order listed, in a single Playwright execution:
 
 ```powershell
 npm run pipeline
 ```
 
-The pipeline command validates each feature and its generated specs, applies the configured environment as `TEST_ENV`, and writes/replaces `reports/pipeline-report.html`. This consolidated report includes the overall result, environment, duration, each configured feature's test results, failure diagnostics, and screenshots. Each feature also retains its own report at `features/<feature-name>/artifacts/report.html`; that report contains only that feature's results. Both report paths are overwritten by the next corresponding run.
+The pipeline command validates each feature and its generated specs, runs with one worker to preserve the configured order, applies the same environment as `TEST_ENV` to every feature, and writes/replaces `reports/pipeline-report.html`. When `add-to-cart-flow` is listed before `checkout-flow`, the pipeline saves the browser storage state after the add-to-cart test and loads it for checkout, so checkout processes the existing cart instead of adding a separate product. Tests still use isolated browser contexts; this handoff carries browser storage state, not a live page. Feature-specific credentials and data are loaded from each feature's data files for that environment; configure the same account details in each feature that needs the account. Each feature remains independently runnable. The consolidated report includes the overall result, environment, duration, each configured feature's test results, failure diagnostics, and screenshots. Each feature also retains its own report at `features/<feature-name>/artifacts/report.html`; that report contains only that feature's results. Both report paths are overwritten by the next corresponding run.
 
 Tests run headless by default. To show the browser on Windows PowerShell, set `PW_HEADLESS` to `false` for the test command:
 

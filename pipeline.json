@@ -1,6 +1,7 @@
 {
   "environment": "base",
   "features": [
-    "add-to-cart-flow"
+    "add-to-cart-flow",
+    "checkout-flow"
   ]
 }

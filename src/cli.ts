@@ -1,9 +1,10 @@
 import 'dotenv/config';
 import { spawn } from 'node:child_process';
 import { constants } from 'node:fs';
-import { access, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { dirname, relative, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative, resolve } from 'node:path';
 import ts from 'typescript';
 import type { TestData, TestDataValue } from './data.ts';
 
@@ -18,7 +19,7 @@ type GeneratedFiles = { spec: string; actions: string; baseData: TestData };
 
 function usage(): never {
   throw new Error(
-    'Usage: npm run record -- <feature-name> | npm run generate -- <feature-name> | npm test [-- <feature-name>[/<spec-name>.spec.ts]] | npm run pipeline',
+    'Usage: npm run record -- <feature-name> | npm run generate -- <feature-name> | npm test [-- <feature-name>[/<spec-name>.spec.ts]] | npm run run:feature -- <feature-name> <environment> | npm run pipeline',
   );
 }
 
@@ -272,7 +273,14 @@ async function generateFeature(name: string): Promise<void> {
   console.log(`Generated ${resolve(featureDirectory, 'spec.spec.ts')} and actions.ts; base data is ${baseDataPath}`);
 }
 
-async function runTests(target?: string): Promise<void> {
+function validateEnvironmentName(environment: string | undefined): string {
+  if (!environment || !/^(?:base|[a-z0-9]+(?:-[a-z0-9]+)*)$/.test(environment)) {
+    throw new Error('Environment must be "base" or a lowercase kebab-case environment name.');
+  }
+  return environment;
+}
+
+async function runTests(target?: string, environment?: string): Promise<void> {
   const [requestedFeature, requestedSpec, ...extra] = target?.replace(/\\/g, '/').split('/') ?? [];
   if (extra.length > 0 || (requestedSpec && !/^[a-z0-9][a-z0-9._-]*\.spec\.ts$/.test(requestedSpec))) {
     throw new Error('Test target must be <feature-name> or <feature-name>/<spec-name>.spec.ts.');
@@ -312,7 +320,11 @@ async function runTests(target?: string): Promise<void> {
       .split(/[/\\]/)
       .join('/');
     const result = await runProcess(process.execPath, [playwrightCli, 'test', specPath, '--config=playwright.config.ts'], {
-      env: { ...process.env, PW_FEATURE_NAME: feature },
+      env: {
+        ...process.env,
+        ...(environment ? { TEST_ENV: environment } : {}),
+        PW_FEATURE_NAME: feature,
+      },
       stdio: 'inherit',
     });
     if (result.code !== 0) failed = true;
@@ -323,6 +335,27 @@ async function runTests(target?: string): Promise<void> {
     return;
   }
   if (failed) process.exitCode = 1;
+}
+
+async function runFeature(feature: string | undefined, environment: string | undefined): Promise<void> {
+  const selectedFeature = validateFeatureName(feature);
+  const selectedEnvironment = validateEnvironmentName(environment);
+  const featureDirectory = resolve(featuresDirectory, selectedFeature);
+  let files: string[];
+  try {
+    files = await readdir(featureDirectory);
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      throw new Error(`Feature folder does not exist: features/${selectedFeature}`);
+    }
+    throw error;
+  }
+  if (!files.some((file) => file.endsWith('.spec.ts'))) {
+    throw new Error(`No Playwright specs found for feature '${selectedFeature}'. Generate a spec before running it.`);
+  }
+
+  console.log(`Running feature '${selectedFeature}' in the '${selectedEnvironment}' environment...`);
+  await runTests(selectedFeature, selectedEnvironment);
 }
 
 async function runPipeline(): Promise<void> {
@@ -363,33 +396,61 @@ async function runPipeline(): Promise<void> {
   }
 
   console.log(`Running ${config.features.length} feature(s) in the '${config.environment}' environment...`);
-  const result = await runProcess(process.execPath, [playwrightCli, 'test', ...specPaths, '--config=playwright.config.ts'], {
-    env: {
+  const addToCartIndex = config.features.indexOf('add-to-cart-flow');
+  const checkoutIndex = config.features.indexOf('checkout-flow');
+  const shareCart = addToCartIndex !== -1 && checkoutIndex > addToCartIndex;
+  const storageStateDirectory = shareCart
+    ? await mkdtemp(join(tmpdir(), 'playwright-pipeline-'))
+    : undefined;
+
+  try {
+    const storageStatePath = storageStateDirectory
+      ? join(storageStateDirectory, 'storage-state.json')
+      : undefined;
+    if (storageStatePath) {
+      await writeFile(storageStatePath, JSON.stringify({ cookies: [], origins: [] }), 'utf8');
+    }
+
+    const env: NodeJS.ProcessEnv = {
       ...process.env,
       TEST_ENV: config.environment,
       PW_FEATURE_NAME: '',
       PW_PIPELINE_FEATURES: config.features.join(','),
-    },
-    stdio: 'inherit',
-  });
-  if (result.code !== 0) process.exitCode = result.code;
+    };
+    delete env.PW_PIPELINE_STORAGE_STATE;
+    if (storageStatePath) env.PW_PIPELINE_STORAGE_STATE = storageStatePath;
+
+    const result = await runProcess(process.execPath, [playwrightCli, 'test', ...specPaths, '--config=playwright.config.ts', '--workers=1'], {
+      env,
+      stdio: 'inherit',
+    });
+    if (result.code !== 0) process.exitCode = result.code;
+  } finally {
+    if (storageStateDirectory) await rm(storageStateDirectory, { recursive: true, force: true });
+  }
 }
 
 async function main(): Promise<void> {
   const [command, name, ...extra] = process.argv.slice(2);
-  if (extra.length > 0) usage();
   switch (command) {
     case 'record':
+      if (extra.length > 0) usage();
       await recordFeature(validateFeatureName(name));
       break;
     case 'generate':
+      if (extra.length > 0) usage();
       await generateFeature(validateFeatureName(name));
       break;
     case 'test':
+      if (extra.length > 0) usage();
       await runTests(name);
       break;
+    case 'run:feature':
+      if (extra.length !== 1) usage();
+      await runFeature(name, extra[0]);
+      break;
     case 'pipeline':
-      if (name) usage();
+      if (name || extra.length > 0) usage();
       await runPipeline();
       break;
     default:
