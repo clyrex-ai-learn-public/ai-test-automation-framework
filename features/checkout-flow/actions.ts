@@ -2,11 +2,13 @@ import { randomInt } from 'node:crypto';
 import { expect, type Page } from '@playwright/test';
 import type { TestData } from '../../src/data.ts';
 
-export type CheckoutScenario = 'empty-cart' | 'checkout';
+export type CheckoutScenario = 'empty-cart' | 'checkout' | 'pipeline-checkout';
+
+type CartItem = { productName: string; quantity: number };
 
 export type RecordedActionResult =
   | { scenario: 'empty-cart' }
-  | { scenario: 'checkout'; orderId: string };
+  | { scenario: 'checkout' | 'pipeline-checkout'; orderId: string; items: CartItem[] };
 
 function stringValue(data: TestData, key: string): string {
   const value = data[key];
@@ -24,6 +26,27 @@ function numberValue(data: TestData, key: string): number {
   return value;
 }
 
+async function readCartItems(page: Page): Promise<CartItem[]> {
+  const quantityInputs = page.getByRole('spinbutton');
+  await expect(quantityInputs.first()).toBeVisible();
+  const items = await quantityInputs.evaluateAll((inputs) => inputs.map((input) => {
+    const field = input as HTMLInputElement;
+    const label = field.getAttribute('aria-label') ?? field.labels?.[0]?.textContent ?? '';
+    return {
+      productName: label.replace(/\s+quantity$/i, '').trim(),
+      quantity: Number(field.value),
+    };
+  }));
+
+  if (items.length === 0) {
+    throw new Error('Expected the add-to-cart flow to leave at least one item in the shopping bag.');
+  }
+  if (items.some((item) => !item.productName || !Number.isSafeInteger(item.quantity) || item.quantity < 1)) {
+    throw new Error('The shopping bag contains an item with an unreadable name or quantity.');
+  }
+  return items;
+}
+
 export async function performRecordedActions(
   page: Page,
   data: TestData,
@@ -38,28 +61,40 @@ export async function performRecordedActions(
     return { scenario };
   }
 
-  const productName = stringValue(data, 'productName');
-  const detailQuantity = numberValue(data, 'productDetailQuantity');
-  const quantity = numberValue(data, 'productQuantity');
-  const unitPrice = numberValue(data, 'productUnitPrice');
-  const total = unitPrice * quantity;
+  let items: CartItem[];
+  let total: number | undefined;
+  if (scenario === 'pipeline-checkout') {
+    items = await readCartItems(page);
+  } else {
+    const productName = stringValue(data, 'productName');
+    const detailQuantity = numberValue(data, 'productDetailQuantity');
+    const quantity = numberValue(data, 'productQuantity');
+    const unitPrice = numberValue(data, 'productUnitPrice');
+    total = unitPrice * quantity;
 
-  await page.getByRole('banner').getByRole('link', { name: 'The ColoClothes home' }).click();
-  await page.goto('/products');
-  await page.getByRole('link', { name: `View ${productName}` }).click();
-  for (let count = 1; count < detailQuantity; count += 1) {
-    await page.getByRole('button', { name: 'Increase quantity' }).click();
-  }
-  await page.getByRole('button', { name: /^Add to bag ·/ }).click();
-  await page.getByRole('link', { name: /^Shopping bag,/ }).click();
+    await page.getByRole('banner').getByRole('link', { name: 'The ColoClothes home' }).click();
+    await page.goto('/products');
+    await page.getByRole('link', { name: `View ${productName}` }).click();
+    for (let count = 1; count < detailQuantity; count += 1) {
+      await page.getByRole('button', { name: 'Increase quantity' }).click();
+    }
+    await page.getByRole('button', { name: /^Add to bag ·/ }).click();
+    await page.getByRole('link', { name: /^Shopping bag,/ }).click();
 
-  const quantityInput = page.getByRole('spinbutton', { name: `${productName} quantity` });
-  for (let count = detailQuantity; count < quantity; count += 1) {
-    await page.getByRole('button', { name: `Increase ${productName}` }).click();
+    const quantityInput = page.getByRole('spinbutton', { name: `${productName} quantity` });
+    for (let count = detailQuantity; count < quantity; count += 1) {
+      await page.getByRole('button', { name: `Increase ${productName}` }).click();
+    }
+    await expect(quantityInput).toHaveValue(String(quantity));
+    items = [{ productName, quantity }];
   }
-  await expect(quantityInput).toHaveValue(String(quantity));
-  await expect(page.getByRole('main')).toContainText(productName);
-  await expect(page.getByRole('main')).toContainText(`$${total}`);
+
+  for (const item of items) {
+    await expect(page.getByRole('main')).toContainText(item.productName);
+  }
+  if (total !== undefined) {
+    await expect(page.getByRole('main')).toContainText(`$${total}`);
+  }
   await page.getByRole('link', { name: 'Continue to checkout →' }).click();
 
   await page.getByRole('textbox', { name: 'Email address' }).fill(stringValue(data, 'accountEmail'));
@@ -75,18 +110,26 @@ export async function performRecordedActions(
   await page.getByRole('textbox', { name: 'Postal code' }).fill(String(randomInt(100_000, 1_000_000)));
   await page.getByRole('textbox', { name: 'Country' }).fill(stringValue(data, 'country'));
 
-  await expect(page.getByRole('main')).toContainText(productName);
-  await expect(page.getByRole('main')).toContainText(`Qty ${quantity}`);
-  await expect(page.getByRole('main')).toContainText(`$${total}`);
+  for (const item of items) {
+    await expect(page.getByRole('main')).toContainText(item.productName);
+    await expect(page.getByRole('main')).toContainText(`Qty ${item.quantity}`);
+  }
+  if (total !== undefined) {
+    await expect(page.getByRole('main')).toContainText(`$${total}`);
+  }
   await page.getByRole('button', { name: /^Place order ·/ }).click();
 
   await expect(page.getByRole('heading', { name: "It's official. Good things are coming." })).toBeVisible();
-  await expect(page.getByRole('main')).toContainText(productName);
-  await expect(page.getByRole('main')).toContainText(`Quantity ${quantity}`);
-  await expect(page.getByRole('main')).toContainText(`$${total}`);
+  for (const item of items) {
+    await expect(page.getByRole('main')).toContainText(item.productName);
+    await expect(page.getByRole('main')).toContainText(`Quantity ${item.quantity}`);
+  }
+  if (total !== undefined) {
+    await expect(page.getByRole('main')).toContainText(`$${total}`);
+  }
   const orderLabel = await page.getByText(/^ORDER ORD-/).innerText();
   const orderId = orderLabel.replace(/^ORDER\s+/, '');
 
   await page.getByRole('link', { name: '← All orders' }).click();
-  return { scenario, orderId };
+  return { scenario, orderId, items };
 }

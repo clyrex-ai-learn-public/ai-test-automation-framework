@@ -12,6 +12,7 @@
     "build": "tsc --noEmit",
     "test:unit": "node --test src/data.test.ts src/feature-reporter.test.ts src/pipeline-report.test.ts",
     "test": "node src/cli.ts test",
+    "run:feature": "node src/cli.ts run:feature",
     "pipeline": "node src/cli.ts pipeline"
   },
   "devDependencies": {

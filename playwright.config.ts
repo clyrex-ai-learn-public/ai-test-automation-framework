@@ -13,6 +13,9 @@ export default defineConfig({
     : resolve('artifacts', 'test-results'),
   use: {
     baseURL: process.env.APP_BASE_URL ?? 'http://localhost:3000',
+    ...(process.env.PW_PIPELINE_STORAGE_STATE
+      ? { storageState: process.env.PW_PIPELINE_STORAGE_STATE }
+      : {}),
     headless: process.env.PW_HEADLESS !== 'false',
     trace: 'retain-on-failure',
     screenshot: 'on',
