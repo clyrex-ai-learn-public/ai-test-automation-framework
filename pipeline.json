@@ -1,5 +1,5 @@
 {
-  "environment": "base",
+  "environment": "dev",
   "features": [
     "add-to-cart-flow",
     "checkout-flow"

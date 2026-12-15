@@ -12,19 +12,20 @@ afterEach(() => {
   else process.env.TEST_ENV = originalEnvironment;
 });
 
-async function makeFeature(base: object, overlay?: object): Promise<string> {
+async function makeFeature(base: object, overlays: Record<string, object> = {}): Promise<string> {
   const featureDirectory = await mkdtemp(join(tmpdir(), 'playwright-feature-data-'));
   const dataDirectory = join(featureDirectory, 'data');
   await mkdir(dataDirectory);
   await writeFile(join(dataDirectory, 'base.json'), JSON.stringify(base));
-  if (overlay) await writeFile(join(dataDirectory, 'staging.json'), JSON.stringify(overlay));
+  await Promise.all(Object.entries(overlays).map(([environment, overlay]) =>
+    writeFile(join(dataDirectory, `${environment}.json`), JSON.stringify(overlay))));
   return pathToFileURL(join(featureDirectory, 'spec.spec.ts')).href;
 }
 
 test('loads base data and recursively applies only environment overrides', async (context) => {
   const specUrl = await makeFeature(
     { account: { user: 'recorded-user', password: 'recorded-password' }, remember: true },
-    { account: { password: 'staging-password' } },
+    { staging: { account: { password: 'staging-password' } } },
   );
   const directory = new URL('.', specUrl);
   context.after(() => rm(directory, { recursive: true, force: true }));
@@ -43,6 +44,28 @@ test('uses base data when the selected environment file is absent', async (conte
   process.env.TEST_ENV = 'staging';
 
   assert.deepEqual(await loadFeatureData(specUrl), { query: 'recorded query' });
+});
+
+test('applies Dev, QA, and Prod overlays independently', async (context) => {
+  const specUrl = await makeFeature(
+    { account: { email: 'base@example.com', region: 'base' }, quantity: 1 },
+    {
+      dev: { account: { region: 'dev' } },
+      qa: { quantity: 2 },
+      prod: { account: { email: 'prod@example.com' } },
+    },
+  );
+  const directory = new URL('.', specUrl);
+  context.after(() => rm(directory, { recursive: true, force: true }));
+
+  for (const [environment, expected] of [
+    ['dev', { account: { email: 'base@example.com', region: 'dev' }, quantity: 1 }],
+    ['qa', { account: { email: 'base@example.com', region: 'base' }, quantity: 2 }],
+    ['prod', { account: { email: 'prod@example.com', region: 'base' }, quantity: 1 }],
+  ] as const) {
+    process.env.TEST_ENV = environment;
+    assert.deepEqual(await loadFeatureData(specUrl), expected);
+  }
 });
 
 test('rejects environment names that could escape the feature data folder', async (context) => {

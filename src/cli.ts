@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import ts from 'typescript';
 import type { TestData, TestDataValue } from './data.ts';
+import { getAppBaseURL, getDefaultEnvironment, getSelectedEnvironment, validateEnvironmentName } from './environment.ts';
 
 const root = process.cwd();
 const featuresDirectory = resolve(root, 'features');
@@ -19,20 +20,21 @@ type GeneratedFiles = { spec: string; actions: string; baseData: TestData };
 
 function usage(): never {
   throw new Error(
-    'Usage: npm run record -- <feature-name> | npm run generate -- <feature-name> | npm test [-- <feature-name>[/<spec-name>.spec.ts]] | npm run run:feature -- <feature-name> <environment> | npm run pipeline',
+    'Usage: npm run record -- <feature-name> | npm run generate -- <feature-name> | npm test [-- <feature-name>[/<spec-name>.spec.ts]] | npm run run:feature -- <feature-name> [environment] | npm run pipeline [-- environment]',
   );
 }
 
-type PipelineConfig = { environment: string; features: string[] };
+type PipelineConfig = { environment?: string; features: string[] };
 
 function parsePipelineConfig(value: unknown): PipelineConfig {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new Error('pipeline.json must contain a JSON object.');
   }
   const config = value as Record<string, unknown>;
-  if (typeof config.environment !== 'string' || !/^(?:base|[a-z0-9]+(?:-[a-z0-9]+)*)$/.test(config.environment)) {
-    throw new Error('pipeline.json environment must be "base" or a lowercase kebab-case environment name.');
+  if (config.environment !== undefined && typeof config.environment !== 'string') {
+    throw new Error('pipeline.json environment must be a string when provided.');
   }
+  const environment = config.environment === undefined ? undefined : validateEnvironmentName(config.environment);
   if (!Array.isArray(config.features) || config.features.length === 0 || config.features.some((feature) => typeof feature !== 'string')) {
     throw new Error('pipeline.json features must be a non-empty array of feature names.');
   }
@@ -43,7 +45,7 @@ function parsePipelineConfig(value: unknown): PipelineConfig {
   if (new Set(features).size !== features.length) {
     throw new Error('pipeline.json must not list a feature more than once.');
   }
-  return { environment: config.environment, features };
+  return { environment, features };
 }
 
 function validateFeatureName(name: string | undefined): string {
@@ -89,7 +91,7 @@ async function recordFeature(name: string): Promise<void> {
   }
 
   const recordingPath = resolve(featureDirectory, 'recording.ts');
-  const baseURL = process.env.APP_BASE_URL ?? 'http://localhost:3000';
+  const baseURL = getAppBaseURL();
   await mkdir(featureDirectory, { recursive: true });
   await writeFile(resolve(featureDirectory, 'feature.json'), `${JSON.stringify({ name, baseURL, recording: 'recording.ts' }, null, 2)}\n`);
   console.log(`Recording '${name}' at ${baseURL}. Close the Playwright codegen browser to finish.`);
@@ -198,7 +200,7 @@ async function generateFeature(name: string): Promise<void> {
       'baseData must be a JSON object with semantic keys for every recorded input value. Preserve every value exactly, including empty strings and strings that look numeric.',
       'Prefer accessible locators, avoid fixed sleeps, and do not include Markdown fences or prose.',
     ].join('\n'),
-    feature: { name, baseURL: process.env.APP_BASE_URL ?? 'http://localhost:3000' },
+    feature: { name, baseURL: getAppBaseURL() },
     recording,
     recordedValues: capturedValues,
   };
@@ -273,13 +275,6 @@ async function generateFeature(name: string): Promise<void> {
   console.log(`Generated ${resolve(featureDirectory, 'spec.spec.ts')} and actions.ts; base data is ${baseDataPath}`);
 }
 
-function validateEnvironmentName(environment: string | undefined): string {
-  if (!environment || !/^(?:base|[a-z0-9]+(?:-[a-z0-9]+)*)$/.test(environment)) {
-    throw new Error('Environment must be "base" or a lowercase kebab-case environment name.');
-  }
-  return environment;
-}
-
 async function runTests(target?: string, environment?: string): Promise<void> {
   const [requestedFeature, requestedSpec, ...extra] = target?.replace(/\\/g, '/').split('/') ?? [];
   if (extra.length > 0 || (requestedSpec && !/^[a-z0-9][a-z0-9._-]*\.spec\.ts$/.test(requestedSpec))) {
@@ -339,7 +334,7 @@ async function runTests(target?: string, environment?: string): Promise<void> {
 
 async function runFeature(feature: string | undefined, environment: string | undefined): Promise<void> {
   const selectedFeature = validateFeatureName(feature);
-  const selectedEnvironment = validateEnvironmentName(environment);
+  const selectedEnvironment = environment === undefined ? getSelectedEnvironment() : validateEnvironmentName(environment);
   const featureDirectory = resolve(featuresDirectory, selectedFeature);
   let files: string[];
   try {
@@ -358,7 +353,7 @@ async function runFeature(feature: string | undefined, environment: string | und
   await runTests(selectedFeature, selectedEnvironment);
 }
 
-async function runPipeline(): Promise<void> {
+async function runPipeline(environmentOverride?: string): Promise<void> {
   let contents: string;
   try {
     contents = await readFile(resolve(root, 'pipeline.json'), 'utf8');
@@ -376,6 +371,9 @@ async function runPipeline(): Promise<void> {
     throw new Error('pipeline.json contains invalid JSON.');
   }
   const config = parsePipelineConfig(parsed);
+  const selectedEnvironment = environmentOverride === undefined
+    ? config.environment ?? getDefaultEnvironment()
+    : validateEnvironmentName(environmentOverride);
   const specPaths: string[] = [];
   for (const feature of config.features) {
     const featureDirectory = resolve(featuresDirectory, feature);
@@ -395,7 +393,7 @@ async function runPipeline(): Promise<void> {
     specPaths.push(...specs.map((spec) => `features/${feature}/${spec}`));
   }
 
-  console.log(`Running ${config.features.length} feature(s) in the '${config.environment}' environment...`);
+  console.log(`Running ${config.features.length} feature(s) in the '${selectedEnvironment}' environment...`);
   const addToCartIndex = config.features.indexOf('add-to-cart-flow');
   const checkoutIndex = config.features.indexOf('checkout-flow');
   const shareCart = addToCartIndex !== -1 && checkoutIndex > addToCartIndex;
@@ -413,7 +411,7 @@ async function runPipeline(): Promise<void> {
 
     const env: NodeJS.ProcessEnv = {
       ...process.env,
-      TEST_ENV: config.environment,
+      TEST_ENV: selectedEnvironment,
       PW_FEATURE_NAME: '',
       PW_PIPELINE_FEATURES: config.features.join(','),
     };
@@ -446,12 +444,12 @@ async function main(): Promise<void> {
       await runTests(name);
       break;
     case 'run:feature':
-      if (extra.length !== 1) usage();
+      if (extra.length > 1) usage();
       await runFeature(name, extra[0]);
       break;
     case 'pipeline':
-      if (name || extra.length > 0) usage();
-      await runPipeline();
+      if (extra.length > 0) usage();
+      await runPipeline(name);
       break;
     default:
       usage();

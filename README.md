@@ -11,7 +11,7 @@ npm install
 npx playwright install chromium
 ```
 
-Optional settings can be placed in a root `.env` file (it is git-ignored): `APP_BASE_URL` changes the application URL; `TEST_ENV` chooses an environment-data overlay. The defaults are `http://localhost:3000` and `local`.
+Environment configuration lives in `config/`: `config.json` selects the default environment, and `dev.json`, `qa.json`, and `prod.json` each define a `baseURL`. The current default is Dev. `APP_BASE_URL` in a root `.env` file (git-ignored) can override the configured URL for local development.
 
 ## Record a flow
 
@@ -58,7 +58,7 @@ All recorded entered/selected values must appear unchanged in `base.json`. The g
 
 ## Environment data
 
-For another environment, create only the values that differ from `data/base.json`, in a file beside it, such as `features/account-settings/data/staging.json`. Nested objects are merged recursively; arrays and scalar values replace the base value. Select the overlay by setting `TEST_ENV` (for example, `$env:TEST_ENV = "staging"` in PowerShell) or through `.env`. If the selected overlay is absent, base values are used. No environment files or extra test data are generated automatically.
+Each feature can have `data/dev.json`, `data/qa.json`, and `data/prod.json` next to `data/base.json`. Keep overlays limited to values changed for that environment. Nested objects merge recursively; arrays and scalar values replace the base value. Missing values fall back to `base.json`. An omitted environment uses `config/config.json`; `TEST_ENV` can also select an environment for direct Playwright runs. Do not create empty overlays or invent environment-specific values.
 
 ## Build and run
 
@@ -67,12 +67,12 @@ npm run build
 npm run test:unit
 npm test -- account-settings/spec.spec.ts
 npm test -- account-settings
-npm run run:feature -- account-settings base
+npm run run:feature -- account-settings qa
 npm test
-npm run pipeline
+npm run pipeline -- prod
 ```
 
-`npm run build` type-checks the framework and all recordings/generated TypeScript files. `npm run test:unit` checks data overlays and report rendering. Run one spec by its feature-relative path, all specs in one feature by its feature name, or every generated spec with `npm test`. To run all specs in one feature while explicitly selecting its environment, use `npm run run:feature -- <feature-name> <environment>` (for example, `npm run run:feature -- checkout-flow base`). The command validates the feature and environment, sets `TEST_ENV` for that run, and leaves other feature runs unaffected. Test output, traces, and screenshots are written under that feature's `artifacts/test-results/` folder. Each feature run also writes a self-contained HTML report to `features/<feature-name>/artifacts/report.html`, embedding screenshots and replacing the previous report for that feature. Reports include execution status, environment, date/time, duration, test and step details, and any failure diagnostics. If there are no generated specs, the runner prints the recording command and exits without creating a sample flow.
+`npm run build` type-checks the framework and all recordings/generated TypeScript files. `npm run test:unit` checks environment/data overlays and report rendering. Run one spec by its feature-relative path, all specs in one feature by its feature name, or every generated spec with `npm test`. `npm run run:feature -- <feature-name> [environment]` runs a feature using the requested environment or the configured default. `npm run pipeline -- [environment]` similarly overrides the environment in `pipeline.json`; with no override, the pipeline's configured environment is used. Both commands set `TEST_ENV` only for that run. Test output, traces, and screenshots are written under that feature's `artifacts/test-results/` folder. Each feature run also writes a self-contained HTML report to `features/<feature-name>/artifacts/report.html`, embedding screenshots and replacing the previous report for that feature. Reports include execution status, environment, date/time, duration, test and step details, and any failure diagnostics. If there are no generated specs, the runner prints the recording command and exits without creating a sample flow.
 
 ### Run a configured pipeline
 
@@ -80,7 +80,7 @@ Edit the root `pipeline.json` to list feature folder names and the environment w
 
 ```json
 {
-  "environment": "base",
+  "environment": "dev",
   "features": ["add-to-cart-flow", "checkout-flow"]
 }
 ```

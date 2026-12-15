@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { relative, resolve, sep } from 'node:path';
 import type { FullConfig, FullResult, Reporter, Suite, TestCase, TestError, TestResult, TestStep } from '@playwright/test/reporter';
+import { getAppBaseURL, getSelectedEnvironment } from './environment.ts';
 import { renderPipelineReport } from './pipeline-report.ts';
 
 export type ReportStatus = 'Passed' | 'Failed' | 'Skipped';
@@ -245,8 +246,8 @@ export default class FeatureReporter implements Reporter {
       const report: FeatureReport = {
         featureName,
         status: testStatus,
-        environment: process.env.TEST_ENV || 'base',
-        baseURL: process.env.APP_BASE_URL ?? 'http://localhost:3000',
+        environment: getSelectedEnvironment(),
+        baseURL: getAppBaseURL(),
         startedAt,
         generatedAt: new Date().toISOString(),
         durationMs: getFeatureDuration(tests, result.duration),
@@ -274,8 +275,8 @@ export default class FeatureReporter implements Reporter {
           status: result.status === 'passed' && featureReports.every((report) => report.status === 'Passed') && reportErrors.length === 0
             ? 'Passed'
             : 'Failed',
-          environment: process.env.TEST_ENV || 'base',
-          baseURL: process.env.APP_BASE_URL ?? 'http://localhost:3000',
+          environment: getSelectedEnvironment(),
+          baseURL: getAppBaseURL(),
           startedAt: result.startTime.toISOString(),
           generatedAt: new Date().toISOString(),
           durationMs: result.duration,
