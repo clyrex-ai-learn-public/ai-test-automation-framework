@@ -4,6 +4,7 @@ import { renderPipelineReport, type PipelineReport } from './pipeline-report.ts'
 
 function createPipelineReport(overrides: Partial<PipelineReport> = {}): PipelineReport {
   return {
+    pipelineName: 'regression-pipeline',
     status: 'Passed',
     environment: 'staging',
     baseURL: 'http://localhost:3000',
@@ -37,7 +38,7 @@ function createPipelineReport(overrides: Partial<PipelineReport> = {}): Pipeline
 test('renders results and screenshots for every pipeline feature', () => {
   const html = renderPipelineReport(createPipelineReport());
 
-  assert.match(html, /Pipeline results/);
+  assert.match(html, /regression-pipeline results/);
   assert.match(html, /staging/);
   assert.match(html, /add-to-cart-flow/);
   assert.match(html, /adds a tote to the bag/);

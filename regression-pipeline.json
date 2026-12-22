@@ -1,7 +1,9 @@
 {
+  "name": "regression-pipeline",
   "environment": "dev",
   "features": [
     "add-to-cart-flow",
+    "manage-address-flow",
     "checkout-flow"
   ]
 }

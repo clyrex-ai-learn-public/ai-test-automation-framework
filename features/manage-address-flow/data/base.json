@@ -1,0 +1,15 @@
+{
+  "productName": "Evergreen Rib Beanie",
+  "productUnitPrice": 32,
+  "productQuantity": 1,
+  "fullName": "Alex Morgan",
+  "email": "alex@example.com",
+  "accountPassword": "summer2025",
+  "phone": "74358975894",
+  "streetAddress": "abc street",
+  "firstNewAddressCity": "haryana",
+  "remainingAddressCity": "chandigarh",
+  "state": "chandigarh",
+  "postalCode": "734834",
+  "country": "india"
+}

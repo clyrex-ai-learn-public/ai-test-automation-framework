@@ -8,44 +8,51 @@ import { dirname, join, relative, resolve } from 'node:path';
 import ts from 'typescript';
 import type { TestData, TestDataValue } from './data.ts';
 import { getAppBaseURL, getDefaultEnvironment, getSelectedEnvironment, validateEnvironmentName } from './environment.ts';
+import type { FeatureReport } from './feature-reporter.ts';
+import { renderPipelineReport } from './pipeline-report.ts';
 
 const root = process.cwd();
 const featuresDirectory = resolve(root, 'features');
 const require = createRequire(import.meta.url);
 const playwrightCli = resolve(dirname(require.resolve('playwright')), 'cli.js');
 const featurePattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const pipelineNamePattern = /^[a-z0-9]+(?:-[a-z0-9]+)*-pipeline$/;
 
 type CapturedValue = { method: string; value: string };
 type GeneratedFiles = { spec: string; actions: string; baseData: TestData };
 
 function usage(): never {
   throw new Error(
-    'Usage: npm run record -- <feature-name> | npm run generate -- <feature-name> | npm test [-- <feature-name>[/<spec-name>.spec.ts]] | npm run run:feature -- <feature-name> [environment] | npm run pipeline [-- environment]',
+    'Usage: npm run record -- <feature-name> | npm run generate -- <feature-name> | npm test [-- <feature-name>[/<spec-name>.spec.ts]] | npm run run:feature -- <feature-name> [environment] | npm run pipeline -- <pipeline-name> [environment]',
   );
 }
 
-type PipelineConfig = { environment?: string; features: string[] };
+type PipelineConfig = { name: string; environment?: string; features: string[] };
 
-function parsePipelineConfig(value: unknown): PipelineConfig {
+function parsePipelineConfig(value: unknown, source: string): PipelineConfig {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new Error('pipeline.json must contain a JSON object.');
+    throw new Error(`${source} must contain a JSON object.`);
   }
   const config = value as Record<string, unknown>;
+  const name = config.name;
+  if (typeof name !== 'string' || !pipelineNamePattern.test(name)) {
+    throw new Error(`${source} must declare a name using lowercase kebab-case and ending with '-pipeline'.`);
+  }
   if (config.environment !== undefined && typeof config.environment !== 'string') {
-    throw new Error('pipeline.json environment must be a string when provided.');
+    throw new Error(`${source} environment must be a string when provided.`);
   }
   const environment = config.environment === undefined ? undefined : validateEnvironmentName(config.environment);
   if (!Array.isArray(config.features) || config.features.length === 0 || config.features.some((feature) => typeof feature !== 'string')) {
-    throw new Error('pipeline.json features must be a non-empty array of feature names.');
+    throw new Error(`${source} features must be a non-empty array of feature names.`);
   }
   const features = config.features as string[];
   if (features.some((feature) => !featurePattern.test(feature))) {
-    throw new Error('Every pipeline feature must use a lowercase kebab-case feature name.');
+    throw new Error(`Every feature in ${source} must use a lowercase kebab-case feature name.`);
   }
   if (new Set(features).size !== features.length) {
-    throw new Error('pipeline.json must not list a feature more than once.');
+    throw new Error(`${source} must not list a feature more than once.`);
   }
-  return { environment, features };
+  return { name, environment, features };
 }
 
 function validateFeatureName(name: string | undefined): string {
@@ -353,13 +360,19 @@ async function runFeature(feature: string | undefined, environment: string | und
   await runTests(selectedFeature, selectedEnvironment);
 }
 
-async function runPipeline(environmentOverride?: string): Promise<void> {
+async function runPipeline(pipelineArgument?: string, environmentArgument?: string): Promise<void> {
+  if (!pipelineArgument || !pipelineNamePattern.test(pipelineArgument)) {
+    throw new Error('Pipeline name is required and must use lowercase kebab-case ending with "-pipeline".');
+  }
+  const selectedPipelineName = pipelineArgument;
+  const configPath = resolve(root, `${selectedPipelineName}.json`);
+  const configSource = `${selectedPipelineName}.json`;
   let contents: string;
   try {
-    contents = await readFile(resolve(root, 'pipeline.json'), 'utf8');
+    contents = await readFile(configPath, 'utf8');
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
-      throw new Error('Missing pipeline.json in the project root.');
+      throw new Error(`Missing pipeline configuration file '${configSource}' in the project root.`);
     }
     throw error;
   }
@@ -368,13 +381,16 @@ async function runPipeline(environmentOverride?: string): Promise<void> {
   try {
     parsed = JSON.parse(contents);
   } catch {
-    throw new Error('pipeline.json contains invalid JSON.');
+    throw new Error(`${configSource} contains invalid JSON.`);
   }
-  const config = parsePipelineConfig(parsed);
-  const selectedEnvironment = environmentOverride === undefined
+  const config = parsePipelineConfig(parsed, configSource);
+  if (config.name !== selectedPipelineName) {
+    throw new Error(`${configSource} must declare name '${selectedPipelineName}'.`);
+  }
+  const selectedEnvironment = environmentArgument === undefined
     ? config.environment ?? getDefaultEnvironment()
-    : validateEnvironmentName(environmentOverride);
-  const specPaths: string[] = [];
+    : validateEnvironmentName(environmentArgument);
+  const featureSpecs: Array<{ feature: string; paths: string[] }> = [];
   for (const feature of config.features) {
     const featureDirectory = resolve(featuresDirectory, feature);
     let files: string[];
@@ -386,45 +402,101 @@ async function runPipeline(environmentOverride?: string): Promise<void> {
       }
       throw error;
     }
-    const specs = files.filter((file) => file.endsWith('.spec.ts'));
+    const specs = files.filter((file) => file.endsWith('.spec.ts')).sort();
     if (specs.length === 0) {
       throw new Error(`No Playwright specs found for pipeline feature '${feature}'. Generate a spec before running the pipeline.`);
     }
-    specPaths.push(...specs.map((spec) => `features/${feature}/${spec}`));
+    featureSpecs.push({ feature, paths: specs.map((spec) => `features/${feature}/${spec}`) });
   }
 
-  console.log(`Running ${config.features.length} feature(s) in the '${selectedEnvironment}' environment...`);
+  console.log(`Running pipeline '${config.name ?? 'default'}' with ${config.features.length} feature(s) serially in the '${selectedEnvironment}' environment...`);
   const addToCartIndex = config.features.indexOf('add-to-cart-flow');
   const checkoutIndex = config.features.indexOf('checkout-flow');
   const shareCart = addToCartIndex !== -1 && checkoutIndex > addToCartIndex;
-  const storageStateDirectory = shareCart
-    ? await mkdtemp(join(tmpdir(), 'playwright-pipeline-'))
-    : undefined;
+  const pipelineDirectory = await mkdtemp(join(tmpdir(), 'playwright-pipeline-'));
 
   try {
-    const storageStatePath = storageStateDirectory
-      ? join(storageStateDirectory, 'storage-state.json')
+    const storageStatePath = shareCart
+      ? join(pipelineDirectory, 'storage-state.json')
       : undefined;
     if (storageStatePath) {
       await writeFile(storageStatePath, JSON.stringify({ cookies: [], origins: [] }), 'utf8');
     }
 
-    const env: NodeJS.ProcessEnv = {
-      ...process.env,
-      TEST_ENV: selectedEnvironment,
-      PW_FEATURE_NAME: '',
-      PW_PIPELINE_FEATURES: config.features.join(','),
-    };
-    delete env.PW_PIPELINE_STORAGE_STATE;
-    if (storageStatePath) env.PW_PIPELINE_STORAGE_STATE = storageStatePath;
+    const startedAt = new Date();
+    const runErrors: string[] = [];
+    let pipelineFailed = false;
+    for (const { feature, paths } of featureSpecs) {
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        TEST_ENV: selectedEnvironment,
+        PW_FEATURE_NAME: feature,
+        PW_PIPELINE_FEATURES: config.features.join(','),
+        PW_PIPELINE_ACTIVE_FEATURE: feature,
+        PW_PIPELINE_REPORT_DIRECTORY: pipelineDirectory,
+      };
+      delete env.PW_PIPELINE_STORAGE_STATE;
+      if (storageStatePath) env.PW_PIPELINE_STORAGE_STATE = storageStatePath;
 
-    const result = await runProcess(process.execPath, [playwrightCli, 'test', ...specPaths, '--config=playwright.config.ts', '--workers=1'], {
-      env,
-      stdio: 'inherit',
+      try {
+        const result = await runProcess(process.execPath, [playwrightCli, 'test', ...paths, '--config=playwright.config.ts', '--workers=1'], {
+          env,
+          stdio: 'inherit',
+        });
+        if (result.code !== 0) pipelineFailed = true;
+      } catch (error) {
+        pipelineFailed = true;
+        runErrors.push(`Could not run feature '${feature}': ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+
+    const features: FeatureReport[] = [];
+    for (const { feature } of featureSpecs) {
+      const reportPath = join(pipelineDirectory, `${feature}.json`);
+      try {
+        features.push(JSON.parse(await readFile(reportPath, 'utf8')) as FeatureReport);
+      } catch (error) {
+        if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
+        pipelineFailed = true;
+        runErrors.push(`Feature '${feature}' did not produce a report.`);
+        features.push({
+          featureName: feature,
+          status: 'Failed',
+          environment: selectedEnvironment,
+          baseURL: getAppBaseURL(),
+          startedAt: startedAt.toISOString(),
+          generatedAt: new Date().toISOString(),
+          durationMs: 0,
+          tests: [],
+          runErrors: [`Feature '${feature}' did not produce a report.`],
+        });
+      }
+    }
+
+    const generatedAt = new Date();
+    const reportName = config.name;
+    const reportPath = resolve(root, 'reports', `${reportName}-report.html`);
+    await mkdir(dirname(reportPath), { recursive: true });
+    const report = renderPipelineReport({
+      pipelineName: reportName,
+      status: pipelineFailed || features.some((feature) => feature.status === 'Failed') || runErrors.length > 0
+        ? 'Failed'
+        : 'Passed',
+      environment: selectedEnvironment,
+      baseURL: getAppBaseURL(),
+      startedAt: startedAt.toISOString(),
+      generatedAt: generatedAt.toISOString(),
+      durationMs: generatedAt.getTime() - startedAt.getTime(),
+      features,
+      runErrors,
     });
-    if (result.code !== 0) process.exitCode = result.code;
+    await writeFile(reportPath, report, 'utf8');
+    console.log(`Pipeline HTML report saved to ${reportPath}`);
+    if (pipelineFailed || features.some((feature) => feature.status === 'Failed') || runErrors.length > 0) {
+      process.exitCode = 1;
+    }
   } finally {
-    if (storageStateDirectory) await rm(storageStateDirectory, { recursive: true, force: true });
+    await rm(pipelineDirectory, { recursive: true, force: true });
   }
 }
 
@@ -448,8 +520,8 @@ async function main(): Promise<void> {
       await runFeature(name, extra[0]);
       break;
     case 'pipeline':
-      if (extra.length > 0) usage();
-      await runPipeline(name);
+      if (extra.length > 1) usage();
+      await runPipeline(name, extra[0]);
       break;
     default:
       usage();

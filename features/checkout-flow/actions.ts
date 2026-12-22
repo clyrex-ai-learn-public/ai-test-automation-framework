@@ -139,9 +139,12 @@ export async function performRecordedActions(
   }
   await page.getByRole('link', { name: 'Continue to checkout →' }).click();
 
-  await page.getByRole('textbox', { name: 'Email address' }).fill(stringValue(data, 'accountEmail'));
-  await page.getByRole('textbox', { name: 'Password' }).fill(stringValue(data, 'accountPassword'));
-  await page.getByRole('button', { name: 'Sign in →' }).click();
+  const passwordField = page.getByRole('textbox', { name: 'Password' });
+  if (await passwordField.count() > 0) {
+    await page.getByRole('textbox', { name: 'Email address' }).fill(stringValue(data, 'accountEmail'));
+    await passwordField.fill(stringValue(data, 'accountPassword'));
+    await page.getByRole('button', { name: 'Sign in →' }).click();
+  }
 
   await selectOrEnterAddress(page, data);
 
