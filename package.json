@@ -7,13 +7,15 @@
     "node": ">=22.18.0"
   },
   "scripts": {
-    "record": "node src/cli.ts record",
-    "generate": "node src/cli.ts generate",
-    "build": "tsc --noEmit",
-    "test:unit": "node --test src/data.test.ts src/environment.test.ts src/feature-reporter.test.ts src/pipeline-report.test.ts src/mail-tm.test.ts",
-    "test": "node src/cli.ts test",
-    "run:feature": "node src/cli.ts run:feature",
-    "pipeline": "node src/cli.ts pipeline"
+  "record": "node src/cli.ts record",
+  "generate": "node src/cli.ts generate",
+  "build": "tsc --noEmit",
+  "test:unit": "node --test src/data.test.ts src/environment.test.ts src/feature-reporter.test.ts src/pipeline-report.test.ts src/mail-tm.test.ts",
+  "test": "node src/cli.ts test",
+  "run:feature": "node src/cli.ts run:feature",
+  "pipeline": "node src/cli.ts pipeline",
+  "pipeline:regression": "node src/cli.ts pipeline regression-pipeline.json",
+  "pipeline:authentication": "node src/cli.ts pipeline authentication-pipeline.json"
   },
   "devDependencies": {
     "@playwright/test": "^1.56.1",
