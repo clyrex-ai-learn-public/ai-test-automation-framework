@@ -13,15 +13,15 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # Checkout source code
+      # Checkout repository
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      # Install Node.js
+      # Setup Node.js
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20.x'
+          node-version: '22.18.0'
           cache: npm
 
       # Verify versions
@@ -38,17 +38,22 @@ jobs:
       - name: Install Playwright Browser
         run: npx playwright install --with-deps chromium
 
-      # Build project
-      - name: Build Project
+      # Build framework
+      - name: Build Framework
         run: npm run build
 
-      # Validate features
-      - name: Validate Features
-        run: npm run validate
+      # Run unit tests
+      - name: Run Unit Tests
+        run: npm run test:unit
 
-      # Run automation pipeline
-      - name: Run Automation Pipeline
-        run: npm run run:pipeline -- pipeline.json
+      # Run regression pipeline
+      - name: Run Regression Pipeline
+        run: npm run pipeline:regression
+
+      # Run authentication pipeline
+      - name: Run Authentication Pipeline
+        if: always()
+        run: npm run pipeline:authentication
 
       # Prepare reports
       - name: Prepare Reports Artifact
@@ -72,24 +77,15 @@ jobs:
             cd publish
             zip -r automation-report.zip .
           else
-            echo "No reports or feature files available."
+            echo "No reports available."
           fi
 
-      # Send HTML email report
-      - name: Send Automation Report
-        if: always()
-        run: npm run send:report
-        env:
-          ACS_CONNECTION_STRING: ${{ secrets.ACS_CONNECTION_STRING }}
-          EMAIL_SENDER: ${{ secrets.EMAIL_SENDER }}
-          EMAIL_RECIPIENT: ${{ secrets.EMAIL_RECIPIENT }}
-
-      # Publish ZIP artifact
+      # Upload reports
       - name: Publish Automation Report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: automation-report
+          name: daily-automation-reports
           path: publish/automation-report.zip
           if-no-files-found: warn
           retention-days: 30
