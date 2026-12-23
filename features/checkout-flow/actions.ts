@@ -52,6 +52,20 @@ async function selectOrEnterAddress(page: Page, data: TestData): Promise<void> {
   const state = stringValue(data, 'state');
   const postalCode = stringValue(data, 'postalCode');
   const country = stringValue(data, 'country');
+  const fullNameField = page.getByRole('textbox', { name: 'Full name', exact: true });
+
+  if (await fullNameField.count() > 0) {
+    await fullNameField.fill(stringValue(data, 'fullName'));
+    await page.getByRole('textbox', { name: 'Email address', exact: true }).fill(stringValue(data, 'accountEmail'));
+    await page.getByRole('textbox', { name: 'Phone number', exact: true }).fill(stringValue(data, 'phone'));
+    await page.getByRole('textbox', { name: 'Street address', exact: true }).fill(streetAddress);
+    await page.getByRole('textbox', { name: 'City', exact: true }).fill(city);
+    await page.getByRole('textbox', { name: 'State / province', exact: true }).fill(state);
+    await page.getByRole('textbox', { name: 'Postal code', exact: true }).fill(postalCode);
+    await page.getByRole('textbox', { name: 'Country', exact: true }).fill(country);
+    return;
+  }
+
   const addressText = [streetAddress, `${city}, ${state} ${postalCode}`, country]
     .join(' ')
     .replace(/\s+/g, ' ')
@@ -140,11 +154,18 @@ export async function performRecordedActions(
   await page.getByRole('link', { name: 'Continue to checkout →' }).click();
 
   const passwordField = page.getByRole('textbox', { name: 'Password' });
-  if (await passwordField.count() > 0) {
+  const checkoutHeading = page.getByRole('heading', { name: "Let's get it to you." });
+  await expect(passwordField.or(checkoutHeading).first()).toBeVisible();
+  if (await passwordField.isVisible()) {
     await page.getByRole('textbox', { name: 'Email address' }).fill(stringValue(data, 'accountEmail'));
     await passwordField.fill(stringValue(data, 'accountPassword'));
     await page.getByRole('button', { name: 'Sign in →' }).click();
+    const signInError = page.getByRole('alert').filter({ hasText: /invalid|incorrect|failed|unable|try again/i });
+    await expect(checkoutHeading.or(signInError).first()).toBeVisible();
+    await expect(checkoutHeading).toBeVisible();
   }
+
+  await expect(checkoutHeading).toBeVisible();
 
   await selectOrEnterAddress(page, data);
 
@@ -155,7 +176,7 @@ export async function performRecordedActions(
   if (total !== undefined) {
     await expect(page.getByRole('main')).toContainText(`$${total}`);
   }
-  await page.getByRole('button', { name: /^Place order ·/ }).click();
+  await page.getByRole('button', { name: /^Place order(?: ·|$)/ }).click();
 
   await expect(page.getByRole('heading', { name: "It's official. Good things are coming." })).toBeVisible();
   for (const item of items) {

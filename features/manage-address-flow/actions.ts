@@ -69,15 +69,49 @@ async function saveAddress(page: Page, data: TestData, cityKey: string): Promise
   await page.getByRole('button', { name: 'Save address for next time' }).click();
 }
 
-export async function performRecordedActions(page: Page, data: TestData): Promise<Locator> {
+export type AddressFlowResult =
+  | { mode: 'saved-addresses'; remainingAddress: Locator }
+  | { mode: 'inline-delivery-form'; fields: Record<string, Locator> };
+
+export async function performRecordedActions(page: Page, data: TestData): Promise<AddressFlowResult> {
   await ensureShoppingBag(page, data);
   await page.goto('/checkout');
   const passwordField = page.getByRole('textbox', { name: 'Password' });
-  if (await passwordField.count() > 0) {
+  const checkoutHeading = page.getByRole('heading', { name: /^(Where should we send it\?|Let's get it to you\.)$/ }).first();
+  await expect(passwordField.or(checkoutHeading).first()).toBeVisible();
+  if (await passwordField.isVisible()) {
     await page.getByRole('textbox', { name: 'Email address' }).fill(stringValue(data, 'email'));
     await passwordField.fill(stringValue(data, 'accountPassword'));
     await page.getByRole('button', { name: 'Sign in →' }).click();
+    const signInError = page.getByRole('alert').filter({ hasText: /invalid|incorrect|failed|unable|try again/i });
+    await expect(checkoutHeading.or(signInError).first()).toBeVisible();
+    await expect(checkoutHeading).toBeVisible();
   }
+
+  const inlineFields = {
+    fullName: page.getByRole('textbox', { name: 'Full name', exact: true }),
+    email: page.getByRole('textbox', { name: 'Email address', exact: true }),
+    phone: page.getByRole('textbox', { name: 'Phone number', exact: true }),
+    streetAddress: page.getByRole('textbox', { name: 'Street address', exact: true }),
+    city: page.getByRole('textbox', { name: 'City', exact: true }),
+    state: page.getByRole('textbox', { name: 'State / province', exact: true }),
+    postalCode: page.getByRole('textbox', { name: 'Postal code', exact: true }),
+    country: page.getByRole('textbox', { name: 'Country', exact: true }),
+  };
+
+  if (await inlineFields.fullName.count() > 0) {
+    await inlineFields.fullName.fill(stringValue(data, 'fullName'));
+    await inlineFields.email.fill(stringValue(data, 'email'));
+    await inlineFields.phone.fill(stringValue(data, 'phone'));
+    await inlineFields.streetAddress.fill(stringValue(data, 'streetAddress'));
+    await inlineFields.city.fill(stringValue(data, 'remainingAddressCity'));
+    await inlineFields.state.fill(stringValue(data, 'state'));
+    await inlineFields.postalCode.fill(stringValue(data, 'postalCode'));
+    await inlineFields.country.fill(stringValue(data, 'country'));
+    await expect(page.getByRole('button', { name: /^Place order(?: ·|$)/ })).toBeVisible();
+    return { mode: 'inline-delivery-form', fields: inlineFields };
+  }
+
   await expect(page.getByRole('heading', { name: 'Where should we send it?' })).toBeVisible();
 
   const addresses = page.getByRole('article');
@@ -109,5 +143,5 @@ export async function performRecordedActions(page: Page, data: TestData): Promis
   }
   await expect(selectedAddress).toBeVisible();
   await expect(page.getByRole('button', { name: /^Place order ·/ })).toBeVisible();
-  return remainingAddress;
+  return { mode: 'saved-addresses', remainingAddress };
 }
