@@ -1,5 +1,4 @@
-import { randomInt } from 'node:crypto';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import type { TestData } from '../../src/data.ts';
 
 export type CheckoutScenario = 'empty-cart' | 'checkout' | 'pipeline-checkout';
@@ -45,6 +44,63 @@ async function readCartItems(page: Page): Promise<CartItem[]> {
     throw new Error('The shopping bag contains an item with an unreadable name or quantity.');
   }
   return items;
+}
+
+async function selectOrEnterAddress(page: Page, data: TestData): Promise<void> {
+  const streetAddress = stringValue(data, 'streetAddress');
+  const city = stringValue(data, 'city');
+  const state = stringValue(data, 'state');
+  const postalCode = stringValue(data, 'postalCode');
+  const country = stringValue(data, 'country');
+  const fullNameField = page.getByRole('textbox', { name: 'Full name', exact: true });
+
+  if (await fullNameField.count() > 0) {
+    await fullNameField.fill(stringValue(data, 'fullName'));
+    await page.getByRole('textbox', { name: 'Email address', exact: true }).fill(stringValue(data, 'accountEmail'));
+    await page.getByRole('textbox', { name: 'Phone number', exact: true }).fill(stringValue(data, 'phone'));
+    await page.getByRole('textbox', { name: 'Street address', exact: true }).fill(streetAddress);
+    await page.getByRole('textbox', { name: 'City', exact: true }).fill(city);
+    await page.getByRole('textbox', { name: 'State / province', exact: true }).fill(state);
+    await page.getByRole('textbox', { name: 'Postal code', exact: true }).fill(postalCode);
+    await page.getByRole('textbox', { name: 'Country', exact: true }).fill(country);
+    return;
+  }
+
+  const addressText = [streetAddress, `${city}, ${state} ${postalCode}`, country]
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLocaleLowerCase();
+  const savedAddresses = page.getByRole('article');
+  const noSavedAddresses = page.getByText('No saved addresses yet.', { exact: true });
+  await expect(noSavedAddresses.or(savedAddresses.first())).toBeVisible();
+
+  let matchingAddress: Locator | undefined;
+  for (let index = 0; index < await savedAddresses.count(); index += 1) {
+    const addressCard = savedAddresses.nth(index);
+    const cardText = (await addressCard.innerText()).replace(/\s+/g, ' ').trim().toLocaleLowerCase();
+    if (cardText.includes(addressText)) {
+      matchingAddress = addressCard;
+      break;
+    }
+  }
+
+  if (matchingAddress) {
+    const selectButton = matchingAddress.getByRole('button', { name: 'Use this address', exact: true });
+    if (await selectButton.count() > 0) {
+      await selectButton.click();
+    }
+    await expect(matchingAddress.getByRole('button', { name: 'Selected', exact: true })).toBeVisible();
+    return;
+  }
+
+  await page.getByRole('button', { name: '+ Use a new address', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Phone number' }).fill(stringValue(data, 'phone'));
+  await page.getByRole('textbox', { name: 'Street address' }).fill(streetAddress);
+  await page.getByRole('textbox', { name: 'City' }).fill(city);
+  await page.getByRole('textbox', { name: 'State / province' }).fill(state);
+  await page.getByRole('textbox', { name: 'Postal code' }).fill(postalCode);
+  await page.getByRole('textbox', { name: 'Country' }).fill(country);
 }
 
 export async function performRecordedActions(
@@ -97,18 +153,21 @@ export async function performRecordedActions(
   }
   await page.getByRole('link', { name: 'Continue to checkout →' }).click();
 
-  await page.getByRole('textbox', { name: 'Email address' }).fill(stringValue(data, 'accountEmail'));
-  await page.getByRole('textbox', { name: 'Password' }).fill(stringValue(data, 'accountPassword'));
-  await page.getByRole('button', { name: 'Sign in →' }).click();
+  const passwordField = page.getByRole('textbox', { name: 'Password' });
+  const checkoutHeading = page.getByRole('heading', { name: "Let's get it to you." });
+  await expect(passwordField.or(checkoutHeading).first()).toBeVisible();
+  if (await passwordField.isVisible()) {
+    await page.getByRole('textbox', { name: 'Email address' }).fill(stringValue(data, 'accountEmail'));
+    await passwordField.fill(stringValue(data, 'accountPassword'));
+    await page.getByRole('button', { name: 'Sign in →' }).click();
+    const signInError = page.getByRole('alert').filter({ hasText: /invalid|incorrect|failed|unable|try again/i });
+    await expect(checkoutHeading.or(signInError).first()).toBeVisible();
+    await expect(checkoutHeading).toBeVisible();
+  }
 
-  const uniqueSuffix = `${Date.now().toString(36)}${randomInt(0, 36 ** 4).toString(36).padStart(4, '0')}`;
-  await page.getByRole('textbox', { name: 'Phone number' }).fill(`74${randomInt(100_000_000, 1_000_000_000)}`);
-  await page.getByRole('textbox', { name: 'Street address' }).fill(`${stringValue(data, 'streetAddress')} ${uniqueSuffix}`);
-  await page.getByRole('textbox', { name: 'City' }).fill(stringValue(data, 'initialCity'));
-  await page.getByRole('textbox', { name: 'City' }).fill(`${stringValue(data, 'city')} ${uniqueSuffix}`);
-  await page.getByRole('textbox', { name: 'State / province' }).fill(`${stringValue(data, 'state')} ${uniqueSuffix}`);
-  await page.getByRole('textbox', { name: 'Postal code' }).fill(String(randomInt(100_000, 1_000_000)));
-  await page.getByRole('textbox', { name: 'Country' }).fill(stringValue(data, 'country'));
+  await expect(checkoutHeading).toBeVisible();
+
+  await selectOrEnterAddress(page, data);
 
   for (const item of items) {
     await expect(page.getByRole('main')).toContainText(item.productName);
@@ -117,7 +176,7 @@ export async function performRecordedActions(
   if (total !== undefined) {
     await expect(page.getByRole('main')).toContainText(`$${total}`);
   }
-  await page.getByRole('button', { name: /^Place order ·/ }).click();
+  await page.getByRole('button', { name: /^Place order(?: ·|$)/ }).click();
 
   await expect(page.getByRole('heading', { name: "It's official. Good things are coming." })).toBeVisible();
   for (const item of items) {

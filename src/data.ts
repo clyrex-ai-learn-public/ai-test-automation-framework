@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { getSelectedEnvironment } from './environment.ts';
 
 export type TestDataValue =
   | string
@@ -63,8 +64,8 @@ export async function loadFeatureData(specUrl: string): Promise<TestData> {
     throw new Error(`Missing base test data: ${join(dataDirectory, 'base.json')}`);
   }
 
-  const environment = process.env.TEST_ENV;
-  if (!environment || environment === 'base') {
+  const environment = getSelectedEnvironment();
+  if (environment === 'base') {
     return base;
   }
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(environment)) {

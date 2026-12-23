@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { resolve } from 'node:path';
 import { defineConfig } from '@playwright/test';
+import { getAppBaseURL } from './src/environment.ts';
 
 const featureName = process.env.PW_FEATURE_NAME;
 
@@ -12,7 +13,7 @@ export default defineConfig({
     ? resolve('features', featureName, 'artifacts', 'test-results')
     : resolve('artifacts', 'test-results'),
   use: {
-    baseURL: process.env.APP_BASE_URL ?? 'http://localhost:3000',
+    baseURL: getAppBaseURL(),
     ...(process.env.PW_PIPELINE_STORAGE_STATE
       ? { storageState: process.env.PW_PIPELINE_STORAGE_STATE }
       : {}),

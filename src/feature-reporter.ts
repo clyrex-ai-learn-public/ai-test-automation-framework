@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { relative, resolve, sep } from 'node:path';
 import type { FullConfig, FullResult, Reporter, Suite, TestCase, TestError, TestResult, TestStep } from '@playwright/test/reporter';
-import { renderPipelineReport } from './pipeline-report.ts';
+import { getAppBaseURL, getSelectedEnvironment } from './environment.ts';
 
 export type ReportStatus = 'Passed' | 'Failed' | 'Skipped';
 
@@ -212,8 +212,10 @@ export default class FeatureReporter implements Reporter {
   async onEnd(result: FullResult): Promise<{ status?: FullResult['status'] } | undefined> {
     const reportErrors: string[] = [];
     const pipelineFeatures = process.env.PW_PIPELINE_FEATURES?.split(',').filter(Boolean) ?? [];
-    const featureNames = new Set([...pipelineFeatures, ...this.testsByFeature.keys()]);
-    const featureReports: FeatureReport[] = [];
+    const activePipelineFeature = process.env.PW_PIPELINE_ACTIVE_FEATURE;
+    const featureNames = activePipelineFeature
+      ? new Set([activePipelineFeature])
+      : new Set([...pipelineFeatures, ...this.testsByFeature.keys()]);
     for (const featureName of featureNames) {
       const featureTests = this.testsByFeature.get(featureName) ?? new Map<string, TestCase>();
       const tests = [...featureTests.values()];
@@ -245,46 +247,30 @@ export default class FeatureReporter implements Reporter {
       const report: FeatureReport = {
         featureName,
         status: testStatus,
-        environment: process.env.TEST_ENV || 'base',
-        baseURL: process.env.APP_BASE_URL ?? 'http://localhost:3000',
+        environment: getSelectedEnvironment(),
+        baseURL: getAppBaseURL(),
         startedAt,
         generatedAt: new Date().toISOString(),
         durationMs: getFeatureDuration(tests, result.duration),
         tests: testReports.map(({ lastAttempt: _lastAttempt, ...test }) => test),
         runErrors: featureRunErrors,
       };
-      featureReports.push(report);
-
       try {
         const reportDirectory = resolve(process.cwd(), 'features', featureName, 'artifacts');
         const reportPath = resolve(reportDirectory, 'report.html');
         await mkdir(reportDirectory, { recursive: true });
         await writeFile(reportPath, renderFeatureReport(report), 'utf8');
+        if (activePipelineFeature) {
+          const pipelineReportDirectory = process.env.PW_PIPELINE_REPORT_DIRECTORY;
+          if (!pipelineReportDirectory) {
+            throw new Error('PW_PIPELINE_REPORT_DIRECTORY is required for an ordered pipeline run.');
+          }
+          await mkdir(pipelineReportDirectory, { recursive: true });
+          await writeFile(resolve(pipelineReportDirectory, `${featureName}.json`), JSON.stringify(report), 'utf8');
+        }
         console.log(`Feature HTML report saved to ${reportPath}`);
       } catch (error) {
         reportErrors.push(`Could not write report for '${featureName}': ${error instanceof Error ? error.message : String(error)}`);
-      }
-    }
-
-    if (pipelineFeatures.length > 0) {
-      try {
-        const reportPath = resolve(process.cwd(), 'reports', 'pipeline-report.html');
-        await mkdir(resolve(process.cwd(), 'reports'), { recursive: true });
-        await writeFile(reportPath, renderPipelineReport({
-          status: result.status === 'passed' && featureReports.every((report) => report.status === 'Passed') && reportErrors.length === 0
-            ? 'Passed'
-            : 'Failed',
-          environment: process.env.TEST_ENV || 'base',
-          baseURL: process.env.APP_BASE_URL ?? 'http://localhost:3000',
-          startedAt: result.startTime.toISOString(),
-          generatedAt: new Date().toISOString(),
-          durationMs: result.duration,
-          features: featureReports,
-          runErrors: [...this.runErrors, ...reportErrors],
-        }), 'utf8');
-        console.log(`Pipeline HTML report saved to ${reportPath}`);
-      } catch (error) {
-        reportErrors.push(`Could not write consolidated pipeline report: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
 

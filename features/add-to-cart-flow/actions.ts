@@ -29,7 +29,7 @@ export async function performRecordedActions(page: Page, data: TestData): Promis
   }
 
   await page.goto('/');
-  await page.getByRole('link', { name: 'Women', exact: true }).click();
+  await page.getByRole('link', { name: 'Shop all', exact: true }).click();
   await page.getByRole('link', { name: `View ${productTitle}` }).click();
   await expect(page.getByRole('main')).toContainText(`$${unitPrice}`);
   for (let count = 1; count < quantity; count += 1) {
