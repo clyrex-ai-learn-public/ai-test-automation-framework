@@ -14,8 +14,8 @@
   "test": "node src/cli.ts test",
   "run:feature": "node src/cli.ts run:feature",
   "pipeline": "node src/cli.ts pipeline",
-  "pipeline:regression": "node src/cli.ts pipeline regression-pipeline.json",
-  "pipeline:authentication": "node src/cli.ts pipeline authentication-pipeline.json"
+  "pipeline:regression": "node src/cli.ts pipeline regression-pipeline",
+  "pipeline:authentication": "node src/cli.ts pipeline authentication-pipeline"
   },
   "devDependencies": {
     "@playwright/test": "^1.56.1",
