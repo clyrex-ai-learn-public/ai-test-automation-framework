@@ -93,4 +93,3 @@ jobs:
           path: publish/automation-report.zip
           if-no-files-found: warn
           retention-days: 30
-```
