@@ -1,0 +1,96 @@
+name: Daily Playwright Automation
+
+on:
+  workflow_dispatch:
+
+  schedule:
+    # Daily execution at 12:00 PM IST (06:30 AM UTC)
+    - cron: '30 6 * * *'
+
+jobs:
+  automation:
+    name: Run Playwright Automation
+    runs-on: ubuntu-latest
+
+    steps:
+      # Checkout source code
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      # Install Node.js
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20.x'
+          cache: npm
+
+      # Verify versions
+      - name: Verify Node.js
+        run: |
+          node --version
+          npm --version
+
+      # Install dependencies
+      - name: Install Dependencies
+        run: npm ci
+
+      # Install Playwright browser
+      - name: Install Playwright Browser
+        run: npx playwright install --with-deps chromium
+
+      # Build project
+      - name: Build Project
+        run: npm run build
+
+      # Validate features
+      - name: Validate Features
+        run: npm run validate
+
+      # Run automation pipeline
+      - name: Run Automation Pipeline
+        run: npm run run:pipeline -- pipeline.json
+
+      # Prepare reports
+      - name: Prepare Reports Artifact
+        if: always()
+        run: |
+          mkdir -p publish
+
+          if [ -d reports ]; then
+            cp -R reports publish/
+          fi
+
+          if [ -d features ]; then
+            cp -R features publish/
+          fi
+
+      # Create ZIP report
+      - name: Create Automation Report ZIP
+        if: always()
+        run: |
+          if [ -n "$(ls -A publish 2>/dev/null)" ]; then
+            cd publish
+            zip -r automation-report.zip .
+          else
+            echo "No reports or feature files available."
+          fi
+
+      # Send HTML email report
+      - name: Send Automation Report
+        if: always()
+        run: npm run send:report
+        env:
+          ACS_CONNECTION_STRING: ${{ secrets.ACS_CONNECTION_STRING }}
+          EMAIL_SENDER: ${{ secrets.EMAIL_SENDER }}
+          EMAIL_RECIPIENT: ${{ secrets.EMAIL_RECIPIENT }}
+
+      # Publish ZIP artifact
+      - name: Publish Automation Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: automation-report
+          path: publish/automation-report.zip
+          if-no-files-found: warn
+          retention-days: 30
+```
