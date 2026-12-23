@@ -12,7 +12,7 @@ jobs:
     name: Run Playwright Automation
     runs-on: ubuntu-latest
     env:
-      APP_ENV: prod   # Replace APP_ENV with the variable name in src/environment.ts
+      TEST_ENV: prod
 
     steps:
       # Checkout repository
