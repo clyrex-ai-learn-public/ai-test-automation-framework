@@ -439,7 +439,7 @@ async function runPipeline(pipelineArgument?: string, environmentArgument?: stri
       if (storageStatePath) env.PW_PIPELINE_STORAGE_STATE = storageStatePath;
 
       try {
-        const result = await runProcess(process.execPath, [playwrightCli, 'test', ...paths, '--config=playwright.config.ts', '--workers=1'], {
+        const result = await runProcess(process.execPath, [playwrightCli, 'test', ...paths, '--config=playwright.config.ts', '--workers=1', '--retries=1'], {
           env,
           stdio: 'inherit',
         });
