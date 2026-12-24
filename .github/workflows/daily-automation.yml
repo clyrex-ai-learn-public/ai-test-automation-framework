@@ -1,4 +1,3 @@
-
 name: Daily Playwright Automation
 
 on:
@@ -14,47 +13,38 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Checkout Repository
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      # 2. Setup Node.js
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22.18.0'
           cache: npm
 
-      # 3. Verify Node.js
       - name: Verify Node.js
         run: |
           node --version
           npm --version
 
-      # 4. Install Dependencies
       - name: Install Dependencies
         run: npm ci
 
-      # 5. Install Playwright Browser
       - name: Install Playwright Browser
         run: npx playwright install --with-deps chromium
 
-      # 6. Build Framework
       - name: Build Framework
         run: npm run build
 
-      # 7. Run Unit Tests
       - name: Run Unit Tests
         run: npm run test:unit
 
-      # 8. Run Regression Pipeline
       - name: Run Regression Pipeline
         id: regression
         env:
           TEST_ENV: prod
         run: npm run pipeline:regression
 
-      # 9. Run Authentication Pipeline
       - name: Run Authentication Pipeline
         id: authentication
         if: always()
@@ -62,7 +52,6 @@ jobs:
           TEST_ENV: prod
         run: npm run pipeline:authentication
 
-      # 10. Prepare Reports Artifact
       - name: Prepare Reports Artifact
         if: always()
         run: |
@@ -76,19 +65,17 @@ jobs:
             cp -R features publish/
           fi
 
-      # 11. Create Automation Report ZIP
       - name: Create Automation Report ZIP
         if: always()
         run: |
           if [ -n "$(ls -A publish 2>/dev/null)" ]; then
             cd publish
-            zip -r automation-report.zip .
+            zip -r automation-report.zip reports features 2>/dev/null || zip -r automation-report.zip .
           else
             echo "No reports available."
           fi
 
-      # 12. Send Automation Report Email
-      - name: Send Automation Report Email
+      - name: Send Detailed Automation Report Email
         if: always()
         env:
           SENDGRID_API_KEY: ${{ secrets.SENDGRID_API_KEY }}
@@ -99,7 +86,6 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node scripts/send-email-report.mjs
 
-      # 13. Publish Automation Report
       - name: Publish Automation Report
         if: always()
         uses: actions/upload-artifact@v4
