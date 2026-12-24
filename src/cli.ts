@@ -414,15 +414,25 @@ async function runPipeline(pipelineArgument?: string, environmentArgument?: stri
   }
 
   console.log(`Running pipeline '${config.name ?? 'default'}' with ${config.features.length} feature(s) serially in the '${selectedEnvironment}' environment...`);
+
   const addToCartIndex = config.features.indexOf('add-to-cart-flow');
   const checkoutIndex = config.features.indexOf('checkout-flow');
   const shareCart = addToCartIndex !== -1 && checkoutIndex > addToCartIndex;
+
   const pipelineDirectory = await mkdtemp(join(tmpdir(), 'playwright-pipeline-'));
+
+  // NEW: Store feature JSON reports permanently inside reports/<pipeline-name>/.
+  const pipelineReportDirectory = resolve(root, 'reports', config.name);
+
+  // Clear only this pipeline's previous feature reports before starting.
+  await rm(pipelineReportDirectory, { recursive: true, force: true });
+  await mkdir(pipelineReportDirectory, { recursive: true });
 
   try {
     const storageStatePath = shareCart
       ? join(pipelineDirectory, 'storage-state.json')
       : undefined;
+
     if (storageStatePath) {
       await writeFile(storageStatePath, JSON.stringify({ cookies: [], origins: [] }), 'utf8');
     }
@@ -430,6 +440,7 @@ async function runPipeline(pipelineArgument?: string, environmentArgument?: stri
     const startedAt = new Date();
     const runErrors: string[] = [];
     let pipelineFailed = false;
+
     for (const { feature, paths } of featureSpecs) {
       const env: NodeJS.ProcessEnv = {
         ...process.env,
@@ -437,8 +448,11 @@ async function runPipeline(pipelineArgument?: string, environmentArgument?: stri
         PW_FEATURE_NAME: feature,
         PW_PIPELINE_FEATURES: config.features.join(','),
         PW_PIPELINE_ACTIVE_FEATURE: feature,
-        PW_PIPELINE_REPORT_DIRECTORY: pipelineDirectory,
+
+        // NEW: Feature reporter writes JSON files here.
+        PW_PIPELINE_REPORT_DIRECTORY: pipelineReportDirectory,
       };
+
       delete env.PW_PIPELINE_STORAGE_STATE;
       if (storageStatePath) env.PW_PIPELINE_STORAGE_STATE = storageStatePath;
 
@@ -455,14 +469,18 @@ async function runPipeline(pipelineArgument?: string, environmentArgument?: stri
     }
 
     const features: FeatureReport[] = [];
+
     for (const { feature } of featureSpecs) {
-      const reportPath = join(pipelineDirectory, `${feature}.json`);
+      const reportPath = join(pipelineReportDirectory, `${feature}.json`);
+
       try {
         features.push(JSON.parse(await readFile(reportPath, 'utf8')) as FeatureReport);
       } catch (error) {
         if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
+
         pipelineFailed = true;
         runErrors.push(`Feature '${feature}' did not produce a report.`);
+
         features.push({
           featureName: feature,
           status: 'Failed',
@@ -480,7 +498,9 @@ async function runPipeline(pipelineArgument?: string, environmentArgument?: stri
     const generatedAt = new Date();
     const reportName = config.name;
     const reportPath = resolve(root, 'reports', `${reportName}-report.html`);
+
     await mkdir(dirname(reportPath), { recursive: true });
+
     const report = renderPipelineReport({
       pipelineName: reportName,
       status: pipelineFailed || features.some((feature) => feature.status === 'Failed') || runErrors.length > 0
@@ -494,12 +514,17 @@ async function runPipeline(pipelineArgument?: string, environmentArgument?: stri
       features,
       runErrors,
     });
+
     await writeFile(reportPath, report, 'utf8');
+
     console.log(`Pipeline HTML report saved to ${reportPath}`);
+    console.log(`Feature JSON reports saved to ${pipelineReportDirectory}`);
+
     if (pipelineFailed || features.some((feature) => feature.status === 'Failed') || runErrors.length > 0) {
       process.exitCode = 1;
     }
   } finally {
+    // Keep temporary storage-state cleanup unchanged.
     await rm(pipelineDirectory, { recursive: true, force: true });
   }
 }
