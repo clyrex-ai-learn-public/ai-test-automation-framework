@@ -1,3 +1,4 @@
+
 import 'dotenv/config';
 import { spawn } from 'node:child_process';
 import { constants } from 'node:fs';
@@ -7,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import ts from 'typescript';
 import type { TestData, TestDataValue } from './data.ts';
-import { getAppBaseURL, getDefaultEnvironment, getSelectedEnvironment, validateEnvironmentName } from './environment.ts';
+import { getAppBaseURL, getSelectedEnvironment, validateEnvironmentName } from './environment.ts';
 import type { FeatureReport } from './feature-reporter.ts';
 import { renderPipelineReport } from './pipeline-report.ts';
 
@@ -387,9 +388,12 @@ async function runPipeline(pipelineArgument?: string, environmentArgument?: stri
   if (config.name !== selectedPipelineName) {
     throw new Error(`${configSource} must declare name '${selectedPipelineName}'.`);
   }
-  const selectedEnvironment = environmentArgument === undefined
-    ? config.environment ?? getDefaultEnvironment()
-    : validateEnvironmentName(environmentArgument);
+
+  // Priority: CLI argument > pipeline config > TEST_ENV > configured default.
+  const selectedEnvironment = environmentArgument !== undefined
+    ? validateEnvironmentName(environmentArgument)
+    : config.environment ?? getSelectedEnvironment();
+
   const featureSpecs: Array<{ feature: string; paths: string[] }> = [];
   for (const feature of config.features) {
     const featureDirectory = resolve(featuresDirectory, feature);
@@ -463,7 +467,7 @@ async function runPipeline(pipelineArgument?: string, environmentArgument?: stri
           featureName: feature,
           status: 'Failed',
           environment: selectedEnvironment,
-          baseURL: getAppBaseURL(),
+          baseURL: getAppBaseURL(selectedEnvironment),
           startedAt: startedAt.toISOString(),
           generatedAt: new Date().toISOString(),
           durationMs: 0,
@@ -483,7 +487,7 @@ async function runPipeline(pipelineArgument?: string, environmentArgument?: stri
         ? 'Failed'
         : 'Passed',
       environment: selectedEnvironment,
-      baseURL: getAppBaseURL(),
+      baseURL: getAppBaseURL(selectedEnvironment),
       startedAt: startedAt.toISOString(),
       generatedAt: generatedAt.toISOString(),
       durationMs: generatedAt.getTime() - startedAt.getTime(),
