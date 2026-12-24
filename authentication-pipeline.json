@@ -1,6 +1,5 @@
 {
   "name": "authentication-pipeline",
-  "environment": "dev",
   "features": [
     "authentication-flow"
   ]
