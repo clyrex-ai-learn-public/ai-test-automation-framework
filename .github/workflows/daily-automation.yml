@@ -1,3 +1,4 @@
+
 name: Daily Playwright Automation
 
 on:
@@ -13,53 +14,55 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # Checkout repository
+      # 1. Checkout Repository
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      # Setup Node.js
+      # 2. Setup Node.js
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22.18.0'
           cache: npm
 
-      # Verify versions
+      # 3. Verify Node.js
       - name: Verify Node.js
         run: |
           node --version
           npm --version
 
-      # Install dependencies
+      # 4. Install Dependencies
       - name: Install Dependencies
         run: npm ci
 
-      # Install Playwright browser
+      # 5. Install Playwright Browser
       - name: Install Playwright Browser
         run: npx playwright install --with-deps chromium
 
-      # Build framework
+      # 6. Build Framework
       - name: Build Framework
         run: npm run build
 
-      # Run unit tests
+      # 7. Run Unit Tests
       - name: Run Unit Tests
         run: npm run test:unit
 
-      # Run regression pipeline in production
+      # 8. Run Regression Pipeline
       - name: Run Regression Pipeline
+        id: regression
         env:
           TEST_ENV: prod
         run: npm run pipeline:regression
 
-      # Run authentication pipeline in production
+      # 9. Run Authentication Pipeline
       - name: Run Authentication Pipeline
+        id: authentication
         if: always()
         env:
           TEST_ENV: prod
         run: npm run pipeline:authentication
 
-      # Prepare reports
+      # 10. Prepare Reports Artifact
       - name: Prepare Reports Artifact
         if: always()
         run: |
@@ -73,7 +76,7 @@ jobs:
             cp -R features publish/
           fi
 
-      # Create ZIP report
+      # 11. Create Automation Report ZIP
       - name: Create Automation Report ZIP
         if: always()
         run: |
@@ -84,7 +87,19 @@ jobs:
             echo "No reports available."
           fi
 
-      # Upload reports
+      # 12. Send Automation Report Email
+      - name: Send Automation Report Email
+        if: always()
+        env:
+          SENDGRID_API_KEY: ${{ secrets.SENDGRID_API_KEY }}
+          EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
+          REGRESSION_STATUS: ${{ steps.regression.outcome }}
+          AUTHENTICATION_STATUS: ${{ steps.authentication.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/send-email-report.mjs
+
+      # 13. Publish Automation Report
       - name: Publish Automation Report
         if: always()
         uses: actions/upload-artifact@v4
